@@ -224,8 +224,13 @@ export default function App() {
             <div className="meta">Offline fleet logistics · data stays in {appInfo.dataPath || '%APPDATA%/BattletechLogistics'}</div>
           </div>
         </header>
+        {banner && (
+          <div className={`banner ${banner.kind} top-banner`}>
+            <span>{banner.text}</span>
+            <button className="btn" onClick={() => setBanner(null)}>Dismiss</button>
+          </div>
+        )}
         <div className="content">
-          {banner && <div className={`banner ${banner.kind}`}>{banner.text}</div>}
           {view.kind === 'master' && (
             <MasterList
               db={db}
@@ -424,7 +429,7 @@ function MasterList({
                 <option key={t} value={t}>{UNIT_TYPE_LABELS[t]}</option>
               ))}
             </select>
-            <input data-testid="filter-search" placeholder="Search name, book, weapons" value={search} onChange={(e) => setSearch(e.target.value)} />
+            <input className="search-input" data-testid="filter-search" placeholder="Search name, book, weapons" value={search} onChange={(e) => setSearch(e.target.value)} />
             {weightOptions.length > 0 && (
               <select data-testid="filter-weight" value={weight} onChange={(e) => setWeight(e.target.value as WeightClass | 'All')}>
                 <option value="All">All weight classes</option>
@@ -517,29 +522,29 @@ function CampaignList({
     <div className="panel">
       <div className="panel-h"><span>Campaign Roster</span></div>
       <div className="panel-b">
-        <div className="toolbar">
+        <form
+          className="toolbar"
+          onSubmit={(e) => {
+            e.preventDefault()
+            const trimmed = name.trim() || 'New Campaign'
+            const campaign: Campaign = {
+              id: createId('camp'),
+              name: trimmed,
+              forces: [],
+              supplies: [],
+              manualLocations: [],
+              locationAttachments: {}
+            }
+            onChange({ ...db, campaigns: [...db.campaigns, campaign] })
+            setName('')
+            onOpen(campaign.id)
+          }}
+        >
           <input data-testid="campaign-name" placeholder="New campaign name" value={name} onChange={(e) => setName(e.target.value)} />
-          <button
-            className="btn primary"
-            data-testid="create-campaign"
-            onClick={() => {
-              const trimmed = name.trim() || 'New Campaign'
-              const campaign: Campaign = {
-                id: createId('camp'),
-                name: trimmed,
-                forces: [],
-                supplies: [],
-                manualLocations: [],
-                locationAttachments: {}
-              }
-              onChange({ ...db, campaigns: [...db.campaigns, campaign] })
-              setName('')
-              onOpen(campaign.id)
-            }}
-          >
+          <button className="btn primary" data-testid="create-campaign" type="submit">
             Create Campaign
           </button>
-        </div>
+        </form>
         <table className="spec">
           <thead><tr><th>Name</th><th className="num">Forces</th><th className="num">Supplies</th><th></th></tr></thead>
           <tbody>
@@ -601,21 +606,21 @@ function CampaignScreen({
         <div className="panel">
           <div className="panel-h"><span>Forces</span></div>
           <div className="panel-b">
-            <div className="toolbar">
+            <form
+              className="toolbar"
+              onSubmit={(e) => {
+                e.preventDefault()
+                const force: Force = { id: createId('force'), name: forceName.trim() || 'New Force', units: [], pdfAttachments: [] }
+                onChange({ ...campaign, forces: [...campaign.forces, force] })
+                setForceName('')
+                onOpenForce(force.id)
+              }}
+            >
               <input data-testid="force-name" placeholder="New force name" value={forceName} onChange={(e) => setForceName(e.target.value)} />
-              <button
-                className="btn primary"
-                data-testid="create-force"
-                onClick={() => {
-                  const force: Force = { id: createId('force'), name: forceName.trim() || 'New Force', units: [], pdfAttachments: [] }
-                  onChange({ ...campaign, forces: [...campaign.forces, force] })
-                  setForceName('')
-                  onOpenForce(force.id)
-                }}
-              >
+              <button className="btn primary" data-testid="create-force" type="submit">
                 Create Force
               </button>
-            </div>
+            </form>
             <table className="spec">
               <thead><tr><th>Force</th><th className="num">Units</th><th></th></tr></thead>
               <tbody>
@@ -811,7 +816,7 @@ function ForceScreen({
                         </select>
                       </td>
                       <td>{unit.weaponry}</td>
-                      <td>
+                      <td className="actions">
                         <button className="btn" onClick={() => onEdit(unit)}>Edit</button>
                         <button
                           className="btn"
@@ -831,7 +836,7 @@ function ForceScreen({
                         </button>
                         {(unit.pdfAttachments || []).map((att) => (
                           <button key={att.id} className="btn" data-testid="view-unit-pdf" onClick={() => onViewPdf(att)}>
-                            View {att.filename}
+                            View PDF
                           </button>
                         ))}
                         <button
@@ -977,22 +982,22 @@ function LocationsPanel({
     <div className="panel">
       <div className="panel-h"><span>Storage Locations Overview</span></div>
       <div className="panel-b">
-        <div className="toolbar">
+        <form
+          className="toolbar"
+          onSubmit={(e) => {
+            e.preventDefault()
+            const trimmed = name.trim()
+            if (!trimmed || trimmed === UNKNOWN_LOCATION) return
+            if (campaign.manualLocations.includes(trimmed)) return
+            onChange({ ...campaign, manualLocations: [...campaign.manualLocations, trimmed] })
+            setName('')
+          }}
+        >
           <input data-testid="manual-location" placeholder="Manual location name" value={name} onChange={(e) => setName(e.target.value)} />
-          <button
-            className="btn primary"
-            data-testid="add-location"
-            onClick={() => {
-              const trimmed = name.trim()
-              if (!trimmed || trimmed === UNKNOWN_LOCATION) return
-              if (campaign.manualLocations.includes(trimmed)) return
-              onChange({ ...campaign, manualLocations: [...campaign.manualLocations, trimmed] })
-              setName('')
-            }}
-          >
+          <button className="btn primary" data-testid="add-location" type="submit">
             Add Location
           </button>
-        </div>
+        </form>
         {locations.map((location) => {
           const units = campaign.forces.flatMap((f) => f.units.filter((u) => (u.storageLocation || UNKNOWN_LOCATION) === location).map((u) => ({ ...u, forceName: f.name })))
           const supplies = campaign.supplies.filter((s) => (s.location || UNKNOWN_LOCATION) === location)

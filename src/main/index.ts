@@ -1,5 +1,7 @@
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
-import { autoUpdater } from 'electron-updater'
+import electronUpdater from 'electron-updater'
+
+const { autoUpdater } = electronUpdater
 import fs from 'fs'
 import path from 'path'
 import { createId } from '../shared/ids'
@@ -39,10 +41,10 @@ function preloadPath(): string {
 
 function createWindow(): BrowserWindow {
   const win = new BrowserWindow({
-    width: 1440,
-    height: 920,
-    minWidth: 1100,
-    minHeight: 720,
+    width: 1280,
+    height: 800,
+    minWidth: 1024,
+    minHeight: 680,
     show: false,
     backgroundColor: '#1c1e18',
     autoHideMenuBar: true,
@@ -89,6 +91,13 @@ async function checkForUpdates(): Promise<UpdateCheckResult> {
       message: 'Update checks run in the installed or portable packaged app.'
     }
   }
+  const updateConfig = path.join(process.resourcesPath, 'app-update.yml')
+  if (!fs.existsSync(updateConfig)) {
+    return {
+      status: 'unavailable',
+      message: 'This build has no update feed. Install a published release to check GitHub for updates.'
+    }
+  }
   try {
     autoUpdater.autoDownload = false
     autoUpdater.autoInstallOnAppQuit = false
@@ -106,6 +115,12 @@ async function checkForUpdates(): Promise<UpdateCheckResult> {
     const message = error instanceof Error ? error.message : String(error)
     if (message.toLowerCase().includes('timed out')) {
       return { status: 'timeout', message: 'The update check timed out. The app will continue offline.' }
+    }
+    if (/404|ENOTFOUND|net::|GitHub/i.test(message)) {
+      return {
+        status: 'unavailable',
+        message: 'No published release was found, or the update server could not be reached. The app will continue offline.'
+      }
     }
     return { status: 'error', message: `Update check failed: ${message}` }
   }
