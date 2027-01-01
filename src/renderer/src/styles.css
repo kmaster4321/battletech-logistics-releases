@@ -198,7 +198,6 @@ table.spec td.num, table.spec th.num {
   font-family: 'Share Tech Mono', monospace;
   text-align: right;
 }
-table.spec td:first-child { min-width: 120px; }
 table.spec td.source { white-space: nowrap; }
 table.spec tbody tr { cursor: pointer; }
 table.spec tbody tr.selected td { outline: 1px solid var(--rust); background: #f3e0c0; }
