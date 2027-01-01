@@ -25,6 +25,10 @@ const api = {
   },
   loadSettings: () => ipcRenderer.invoke('settings:load'),
   saveSettings: (settings: AppSettings) => ipcRenderer.invoke('settings:save', settings),
+  openQuotesFile: () => ipcRenderer.invoke('quotes:open'),
+  restoreDefaultQuotes: () => ipcRenderer.invoke('quotes:restore'),
+  exportMasterUnits: (units: AppDatabase['masterUnits']) => ipcRenderer.invoke('master:export', units),
+  readMasterUnitsImport: () => ipcRenderer.invoke('master:readImport'),
   notifyCloseReady: () => ipcRenderer.invoke('data:close-ready'),
   onFlushSave: (handler: () => void) => {
     const listener = () => handler()

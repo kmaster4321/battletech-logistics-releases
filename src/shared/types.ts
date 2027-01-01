@@ -1,9 +1,11 @@
-export const SCHEMA_VERSION = 2
+export const SCHEMA_VERSION = 3
 export const APP_VERSION = '1.2.0'
 export const APP_DATA_FOLDER = 'BattletechLogistics'
 export const UNKNOWN_LOCATION = 'Unknown'
 export const CAMPAIGN_EXPORT_FORMAT = 'battletech-logistics-campaign'
 export const CAMPAIGN_EXPORT_VERSION = 1
+export const MASTER_UNITS_FORMAT = 'battletech-logistics-master-units'
+export const MASTER_UNITS_FORMAT_VERSION = 1
 
 export const UNIT_TYPES = [
   'mech',
@@ -215,6 +217,7 @@ export interface AppSettings {
   showLaunchQuote: boolean
   openLastCampaignOnStart: boolean
   autoDownloadUpdates: boolean
+  colorScheme: ColorSchemeId
   collapsedPanels: Record<string, boolean>
   lastCampaignId?: string
   lastView?: string
@@ -264,6 +267,19 @@ export interface ForceTotals {
 }
 
 export type WeightClass = 'Light' | 'Medium' | 'Heavy' | 'Assault' | 'Superheavy' | 'Other'
+
+export const COLOR_SCHEME_IDS = [
+  'default',
+  'diamondShark',
+  'ghostBear',
+  'jadeFalcon',
+  'novaCat',
+  'seafox',
+  'widowmaker',
+  'wolf'
+] as const
+
+export type ColorSchemeId = (typeof COLOR_SCHEME_IDS)[number]
 
 export interface LoadSuccess {
   ok: true

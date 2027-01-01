@@ -29,6 +29,10 @@ export interface BattletechApi {
   onUpdateStatus: (handler: (status: UpdateStatus) => void) => () => void
   loadSettings: () => Promise<AppSettings>
   saveSettings: (settings: AppSettings) => Promise<{ ok: boolean }>
+  openQuotesFile: () => Promise<{ ok: boolean; path?: string }>
+  restoreDefaultQuotes: () => Promise<{ ok: boolean; path?: string }>
+  exportMasterUnits: (units: AppDatabase['masterUnits']) => Promise<{ ok: boolean; canceled?: boolean; path?: string }>
+  readMasterUnitsImport: () => Promise<{ ok: boolean; canceled?: boolean; text?: string; path?: string; error?: string }>
   notifyCloseReady: () => Promise<void>
   onFlushSave: (handler: () => void) => () => void
 }

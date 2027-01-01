@@ -12,5 +12,6 @@ describe('roster unit lines', () => {
     expect(line).toContain('Atlas Prime (Sample Atlas AS7-D)')
     expect(line).toContain('Units 2')
     expect(line).toContain('Loc Unknown')
+    expect(line).toContain('100 (Assault)')
   })
 })

@@ -1,5 +1,7 @@
+import { migrateExtraAmmoRows, sumAmmoTonnage } from './ammo'
 import { SCHEMA_VERSION, type AppDatabase, type Campaign, type CampaignUnit, type MasterUnit } from './types'
 import { createEmptyDatabase } from './sampleData'
+import { removeUneditedShippedSamples } from './sampleMatch'
 import { normalizeSettings } from './settings'
 import { ensureCampaignSupplies } from './supplies'
 
@@ -36,9 +38,28 @@ function migrateFrom1(raw: Record<string, unknown>): Record<string, unknown> {
   }
 }
 
+function migrateFrom2(raw: Record<string, unknown>): Record<string, unknown> {
+  const masterUnits = Array.isArray(raw.masterUnits) ? (raw.masterUnits as MasterUnit[]) : []
+  const campaigns = Array.isArray(raw.campaigns) ? (raw.campaigns as Campaign[]) : []
+  return {
+    ...raw,
+    schemaVersion: 3,
+    masterUnits: removeUneditedShippedSamples(masterUnits),
+    campaigns: campaigns.map((campaign) => ({
+      ...campaign,
+      supplies: (campaign.supplies || []).map((supply) => {
+        if (supply.category !== 'extraAmmo') return supply
+        const ammoBreakdown = migrateExtraAmmoRows(supply.ammoBreakdown)
+        return { ...supply, ammoBreakdown, tonnage: sumAmmoTonnage(ammoBreakdown) }
+      })
+    }))
+  }
+}
+
 const MIGRATIONS: Record<number, (raw: Record<string, unknown>) => Record<string, unknown>> = {
   0: migrateFrom0,
-  1: migrateFrom1
+  1: migrateFrom1,
+  2: migrateFrom2
 }
 
 export function migrateDatabase(raw: unknown): AppDatabase {

@@ -24,10 +24,10 @@ The app rejects the file if `format` or `version` is wrong, or if `units` is not
 
 - `id` is optional. If present it is ignored and a new id is generated.
 - `pdfAttachments` is optional. If omitted, the imported unit gets an empty list. Attached PDF bytes are not part of this format.
-- Duplicate match is case-insensitive `type` + `name`.
-- Import never deletes units that are not in the file.
-- The preview reports counts by type, duplicates, and invalid rows before anything is written.
-- Skip leaves the existing master unit unchanged. Replace overwrites that master unit only. Campaign copies are never changed by a master-list import.
+- A unit is skipped when its name exactly matches an existing master unit name. The match is case-sensitive and ignores only leading and trailing whitespace. `Atlas` and `atlas` are different names. There is no replace option.
+- A unit is also skipped when an earlier valid entry in the same import file already has that exact trimmed name. The first entry is kept.
+- Import never deletes or overwrites existing master units, and never changes campaign copies.
+- The preview reports counts by type, invalid rows, and skipped names before anything is written. The result summary uses the form `Added 212, skipped 8 with existing names`, with the skipped names available in a list.
 
 ## Common fields
 

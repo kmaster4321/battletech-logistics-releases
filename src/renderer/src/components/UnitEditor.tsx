@@ -1,5 +1,6 @@
 import { UNIT_TYPE_LABELS, UNIT_TYPES, type MasterUnit, type UnitType } from '@shared/types'
 import { createEmptyMasterUnit } from '@shared/defaults'
+import { formatUnitTonnage } from '@shared/weightClass'
 
 type AnyUnit = MasterUnit & { storageLocation?: string }
 
@@ -58,6 +59,10 @@ export function UnitEditor({
             </label>
             <Field label="Name" value={unit.name} onChange={(name) => set({ name })} testId="unit-name" />
             <Num label="Tonnage" value={unit.tonnage} onChange={(tonnage) => set({ tonnage })} />
+            <label>
+              Weight class
+              <input readOnly data-testid="unit-tonnage-class" value={formatUnitTonnage(unit.type, unit.tonnage)} />
+            </label>
             <Num label="Cost" value={unit.cost} onChange={(cost) => set({ cost })} />
             <Num label="Armor Tonnage" value={unit.armorTonnage} onChange={(armorTonnage) => set({ armorTonnage })} />
             <Num label="Armor Points (Total)" value={unit.armorPointsTotal} onChange={(armorPointsTotal) => set({ armorPointsTotal })} />

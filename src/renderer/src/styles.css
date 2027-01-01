@@ -407,3 +407,14 @@ table.spec select { max-width: 180px; }
   font-size: 12px;
   background: #fff8ea;
 }
+.clan-emblem { width: 42px; height: 42px; margin-top: 8px; color: var(--gold); }
+.content > .muted { color: var(--parchment); }
+.ammo-fields label, [data-testid='ammo-fields'] label { display: grid; grid-template-columns: 180px 90px; align-items: center; gap: 8px; color: var(--ink); }
+[data-testid^='location-block-'] .panel-h .collapse-h { background: transparent; color: inherit; border: 0; padding: 0; }
+html[data-theme='diamondShark'] { --bg: #102226; --bg-2: #173238; --header: #0b1c20; --parchment: #e7f3f1; --parchment-2: #d3e6e3; --ink: #102226; --muted: #3d5858; --line: #8fb3ae; --gold: #d7c48a; --rust: #0f6d73; }
+html[data-theme='ghostBear'] { --bg: #1b2430; --bg-2: #243140; --header: #121820; --parchment: #f4f7fb; --parchment-2: #e3eaf3; --ink: #1b2430; --muted: #4c5b6c; --line: #9aabbd; --gold: #c5d4e4; --rust: #2f5f8a; }
+html[data-theme='jadeFalcon'] { --bg: #142016; --bg-2: #1c2c1e; --header: #0e1810; --parchment: #eef6e8; --parchment-2: #dcead2; --ink: #142016; --muted: #3f5640; --line: #8eae86; --gold: #d4c07a; --rust: #2f6b38; }
+html[data-theme='novaCat'] { --bg: #22182c; --bg-2: #2d2138; --header: #18101f; --parchment: #f6f0ea; --parchment-2: #eadfd4; --ink: #22182c; --muted: #5a4a58; --line: #b7a08c; --gold: #e0c27a; --rust: #6d3d78; }
+html[data-theme='seafox'] { --bg: #1a2420; --bg-2: #24302b; --header: #121a17; --parchment: #f3efe4; --parchment-2: #e5decd; --ink: #1a2420; --muted: #4d564c; --line: #b0a890; --gold: #c9b27a; --rust: #8a5a28; }
+html[data-theme='widowmaker'] { --bg: #1a1214; --bg-2: #26191c; --header: #100c0d; --parchment: #f7f1ea; --parchment-2: #eadfd4; --ink: #1a1214; --muted: #5c4a48; --line: #b89a90; --gold: #d4b06a; --rust: #8d2430; }
+html[data-theme='wolf'] { --bg: #1c1c1c; --bg-2: #2a2a2a; --header: #121212; --parchment: #f3f1ec; --parchment-2: #e4e0d8; --ink: #1c1c1c; --muted: #55524c; --line: #aaa59c; --gold: #cfc6b4; --rust: #8a3030; }

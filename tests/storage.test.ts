@@ -28,7 +28,7 @@ describe('migrations and atomic save', () => {
       masterUnits: [{ id: 'u1', name: 'Old', type: 'mech', tonnage: 20, cost: 1, bv: 1 }],
       campaigns: []
     })
-    expect(migrated.schemaVersion).toBe(2)
+    expect(migrated.schemaVersion).toBe(3)
     expect(migrated.masterUnits).toHaveLength(1)
   })
 

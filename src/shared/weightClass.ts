@@ -44,6 +44,12 @@ export function weightClassFilterLabel(type: UnitType, weightClass: WeightClass)
   return weightClass
 }
 
+export function formatUnitTonnage(type: UnitType, tonnage: number): string {
+  const weightClass = getWeightClass(type, tonnage)
+  if (!weightClass || weightClass === 'Other') return String(tonnage)
+  return `${tonnage} (${weightClass})`
+}
+
 export function matchesWeightClass(type: UnitType, tonnage: number, weightClass: WeightClass | 'All'): boolean {
   if (weightClass === 'All') return true
   return getWeightClass(type, tonnage) === weightClass
