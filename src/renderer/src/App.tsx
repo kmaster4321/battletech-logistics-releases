@@ -851,7 +851,11 @@ function ForceScreen({
                         onToggle={() => setExpanded((prev) => ({ ...prev, [unit.id]: !prev[unit.id] }))}
                         onLocation={(storageLocation) => replaceForce({ ...force, units: force.units.map((u) => u.id === unit.id ? { ...u, storageLocation } : u) })}
                         onCount={(numberOfUnits) => replaceForce({ ...force, units: force.units.map((u) => u.id === unit.id ? { ...u, numberOfUnits } : u) })}
-                        onMenu={(x, y) => setMenu({ unitId: unit.id, x, y })}
+                        onMenu={(x, y) => {
+              const estimatedHeight = 36 * (5 + (unit.pdfAttachments || []).length)
+              const top = y + estimatedHeight > window.innerHeight - 8 ? Math.max(8, y - estimatedHeight - 28) : y
+              setMenu({ unitId: unit.id, x, y: top })
+            }}
                       />
                     ))}
                   </tbody>

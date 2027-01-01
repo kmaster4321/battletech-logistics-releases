@@ -1,5 +1,6 @@
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib'
-import { UNIT_TYPE_LABELS, UNIT_TYPES, type Campaign, type Force } from '@shared/types'
+import { unitExpandedTitle } from '@shared/display'
+import { UNIT_TYPE_LABELS, UNIT_TYPES, type Campaign, type CampaignUnit, type Force } from '@shared/types'
 import { computeForceTotals, formatAmmoBreakdown, formatNumber } from '@shared/totals'
 
 export async function generateRosterPdf(
@@ -97,11 +98,14 @@ export async function generateRosterPdf(
       const t = totals.byType[type]
       draw(`${UNIT_TYPE_LABELS[type]} (${units.length}) — ${formatNumber(t.tonnage)} t, BV ${formatNumber(t.bv, 0)}`, 11, true)
       for (const unit of units) {
-        draw(
-          `  ${unit.name} | ${unit.tonnage} t | BV ${unit.bv} | Cost ${unit.cost} | Loc ${unit.storageLocation} | ${unit.weaponry}`
-        )
+        draw(`  ${formatRosterUnitLine(unit)}`)
       }
     }
     y -= 8
   }
+}
+
+export function formatRosterUnitLine(unit: CampaignUnit): string {
+  const count = unit.numberOfUnits > 0 ? unit.numberOfUnits : 1
+  return `${unitExpandedTitle(unit)} | Units ${count} | ${unit.tonnage} t | BV ${unit.bv} | Cost ${unit.cost} | Loc ${unit.storageLocation} | ${unit.weaponry}`
 }

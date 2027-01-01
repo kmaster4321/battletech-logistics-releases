@@ -293,6 +293,8 @@ table.spec select { max-width: 180px; }
   position: fixed;
   z-index: 40;
   min-width: 180px;
+  max-height: min(320px, calc(100vh - 16px));
+  overflow: auto;
   background: #fffaf0;
   color: var(--ink);
   border: 1px solid var(--line);
