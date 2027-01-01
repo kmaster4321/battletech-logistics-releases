@@ -61,6 +61,8 @@ export function ensureCampaignSupplies(campaign: Campaign): Campaign {
 export function normalizeSupply(supply: Supply): Supply {
   const next: Supply = { ...supply }
   if (next.category === 'extraFuel' && !next.fuelType) next.fuelType = 'Hydrogen Cells'
+  if (!next.name && next.category === 'extraAmmo') next.name = 'Extra Ammo'
+  if (!next.name && next.category === 'extraFuel') next.name = 'Extra Fuel'
   if (next.category === 'armorPlating' && !next.armorType) next.armorType = 'Standard'
   if (next.category === 'extraAmmo') {
     next.ammoBreakdown = migrateAmmoBreakdown(next.ammoBreakdown)

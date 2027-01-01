@@ -119,6 +119,20 @@ function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise
   })
 }
 
+function isNewerVersion(latest: string, current: string): boolean {
+  const parse = (value: string) => value.split('.').map((part) => Number(part) || 0)
+  const a = parse(latest)
+  const b = parse(current)
+  const len = Math.max(a.length, b.length)
+  for (let i = 0; i < len; i++) {
+    const left = a[i] || 0
+    const right = b[i] || 0
+    if (left > right) return true
+    if (left < right) return false
+  }
+  return false
+}
+
 async function checkForUpdates(): Promise<UpdateCheckResult> {
   if (!app.isPackaged) {
     return {
@@ -138,7 +152,7 @@ async function checkForUpdates(): Promise<UpdateCheckResult> {
     autoUpdater.autoInstallOnAppQuit = false
     const result = await withTimeout(autoUpdater.checkForUpdates(), UPDATE_TIMEOUT_MS, 'Update check')
     const latest = result?.updateInfo?.version
-    if (latest && latest !== app.getVersion()) {
+    if (latest && isNewerVersion(latest, app.getVersion())) {
       return {
         status: 'available',
         version: latest,

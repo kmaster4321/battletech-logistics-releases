@@ -66,7 +66,7 @@ export function createEmptySupply(category: SupplyCategory): Supply {
   const supply: Supply = {
     id: createId('sup'),
     category,
-    name: '',
+    name: category === 'extraAmmo' ? 'Extra Ammo' : category === 'extraFuel' ? 'Extra Fuel' : category === 'incidental' ? 'Unique Item' : '',
     description: '',
     tonnage: 0,
     location: UNKNOWN_LOCATION
