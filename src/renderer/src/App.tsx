@@ -76,6 +76,7 @@ export default function App() {
   const [updateStatus, setUpdateStatus] = useState<UpdateStatus>({ phase: 'idle', message: '' })
   const [updatePrompt, setUpdatePrompt] = useState<'download' | 'ready' | null>(null)
   const [masterImport, setMasterImport] = useState<MasterUnitImportPreview | null>(null)
+  const [emblemRefresh, setEmblemRefresh] = useState(0)
   const saveTimer = useRef<number | null>(null)
   const dbRef = useRef<AppDatabase | null>(null)
   const settingsRef = useRef(settings)
@@ -274,7 +275,7 @@ export default function App() {
         <div className="brand">
           <h1>Battletech Logistics</h1>
           <p>Technical readout · v{appInfo.version}</p>
-          {settings.colorScheme !== 'default' && <ClanEmblem scheme={settings.colorScheme} />}
+          {settings.colorScheme !== 'default' && <ClanEmblem scheme={settings.colorScheme} refreshKey={emblemRefresh} />}
         </div>
         <nav className="nav">
           {settings.masterListVisible && (
@@ -468,7 +469,7 @@ export default function App() {
             />
           )}
           {view.kind === 'settings' && (
-            <SettingsScreen settings={settings} onChange={applySettings} onTogglePanel={(key) => applySettings({
+            <SettingsScreen settings={settings} onChange={applySettings} onEmblemsChanged={() => setEmblemRefresh((value) => value + 1)} onBanner={setBanner} onTogglePanel={(key) => applySettings({
               ...settingsRef.current,
               collapsedPanels: { ...settingsRef.current.collapsedPanels, [key]: !settingsRef.current.collapsedPanels[key] }
             })} />
@@ -1392,7 +1393,7 @@ function ExportImportButtons({ campaign, onBanner }: { campaign: Campaign | null
   )
 }
 
-function SettingsScreen({ settings, onChange, onTogglePanel }: { settings: AppSettings; onChange: (settings: AppSettings) => void; onTogglePanel: (key: string) => void }) {
+function SettingsScreen({ settings, onChange, onTogglePanel, onEmblemsChanged, onBanner }: { settings: AppSettings; onChange: (settings: AppSettings) => void; onTogglePanel: (key: string) => void; onEmblemsChanged: () => void; onBanner: (banner: { kind: 'ok' | 'error'; text: string }) => void }) {
   const set = (patch: Partial<AppSettings>) => onChange({ ...settings, ...patch })
   const savingCollapsed = Boolean(settings.collapsedPanels['settings:saving'])
   const displayCollapsed = Boolean(settings.collapsedPanels['settings:display'])
@@ -1454,11 +1455,29 @@ function SettingsScreen({ settings, onChange, onTogglePanel }: { settings: AppSe
             </select>
             <span className="help">Changes the app colors immediately. Default is the original readout scheme.</span>
           </label>
+          <div className="toolbar" data-testid="emblem-settings">
+            <button className="btn" data-testid="import-emblems" onClick={() => {
+              void window.battletech.importEmblemPack().then((result) => {
+                if (result.canceled) return
+                onEmblemsChanged()
+                if (result.imported?.length) onBanner({ kind: result.ok ? 'ok' : 'error', text: `Imported ${result.imported.join(', ')}${result.errors?.length ? `. ${result.errors.join(' ')}` : ''}` })
+                else onBanner({ kind: 'error', text: result.errors?.join(' ') || 'No emblems were imported.' })
+              })
+            }}>Import emblem pack…</button>
+            <button className="btn" data-testid="open-emblems" onClick={() => void window.battletech.openEmblemsFolder()}>Open emblems folder</button>
+            <button className="btn" data-testid="remove-emblems" onClick={() => {
+              if (!confirm('Remove custom emblems? The app will use the built-in placeholders again.')) return
+              void window.battletech.removeCustomEmblems().then(() => {
+                onEmblemsChanged()
+                onBanner({ kind: 'ok', text: 'Custom emblems removed.' })
+              })
+            }}>Remove custom emblems</button>
+          </div>
           <div className="toolbar">
             <button className="btn" data-testid="edit-quotes" onClick={() => void window.battletech.openQuotesFile()}>Edit quotes file</button>
             <button className="btn" data-testid="restore-quotes" onClick={() => {
               if (!confirm('Restore the default quotes file? The current file will be backed up first.')) return
-              void window.battletech.restoreDefaultQuotes()
+              void window.battletech.restoreDefaultQuotes().then(() => onBanner({ kind: 'ok', text: 'Default quotes restored. The previous quotes file was backed up.' }))
             }}>Restore default quotes</button>
           </div>
         </div>}
@@ -1537,7 +1556,18 @@ async function startMasterImport(
   setPreview(previewMasterUnitsImport(result.text, db.masterUnits))
 }
 
-function ClanEmblem({ scheme }: { scheme: string }) {
+function ClanEmblem({ scheme, refreshKey }: { scheme: string; refreshKey: number }) {
+  const [src, setSrc] = useState<string | null>(null)
+  useEffect(() => {
+    let active = true
+    void window.battletech.getClanEmblem(scheme).then((url) => {
+      if (active) setSrc(url)
+    })
+    return () => {
+      active = false
+    }
+  }, [scheme, refreshKey])
+  if (src) return <img className="clan-emblem" data-testid="clan-emblem" src={src} alt="" />
   return (
     <svg className="clan-emblem" data-testid="clan-emblem" viewBox="0 0 64 64" aria-hidden="true">
       <circle cx="32" cy="32" r="28" fill="none" stroke="currentColor" strokeWidth="2" />

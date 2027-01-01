@@ -33,6 +33,10 @@ export interface BattletechApi {
   restoreDefaultQuotes: () => Promise<{ ok: boolean; path?: string }>
   exportMasterUnits: (units: AppDatabase['masterUnits']) => Promise<{ ok: boolean; canceled?: boolean; path?: string }>
   readMasterUnitsImport: () => Promise<{ ok: boolean; canceled?: boolean; text?: string; path?: string; error?: string }>
+  getClanEmblem: (scheme: string) => Promise<string | null>
+  importEmblemPack: () => Promise<{ ok: boolean; canceled?: boolean; imported?: string[]; errors?: string[] }>
+  openEmblemsFolder: () => Promise<void>
+  removeCustomEmblems: () => Promise<{ ok: boolean }>
   notifyCloseReady: () => Promise<void>
   onFlushSave: (handler: () => void) => () => void
 }

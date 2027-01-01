@@ -29,6 +29,10 @@ const api = {
   restoreDefaultQuotes: () => ipcRenderer.invoke('quotes:restore'),
   exportMasterUnits: (units: AppDatabase['masterUnits']) => ipcRenderer.invoke('master:export', units),
   readMasterUnitsImport: () => ipcRenderer.invoke('master:readImport'),
+  getClanEmblem: (scheme: string) => ipcRenderer.invoke('emblems:get', scheme),
+  importEmblemPack: () => ipcRenderer.invoke('emblems:import'),
+  openEmblemsFolder: () => ipcRenderer.invoke('emblems:openFolder'),
+  removeCustomEmblems: () => ipcRenderer.invoke('emblems:remove'),
   notifyCloseReady: () => ipcRenderer.invoke('data:close-ready'),
   onFlushSave: (handler: () => void) => {
     const listener = () => handler()

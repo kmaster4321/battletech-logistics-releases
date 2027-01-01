@@ -18,6 +18,8 @@ import {
 } from '../shared/storage'
 import { ensureQuotesFile, loadLaunchQuote, quotesFilePath, restoreDefaultQuotes } from '../shared/quotesFile'
 import { buildMasterUnitsExport } from '../shared/masterUnitsFile'
+import { emblemsDir, importEmblemSources, readEmblemDataUrl, removeCustomEmblems } from '../shared/emblems'
+import type { ColorSchemeId } from '../shared/types'
 import type { AppSettings, WindowBounds } from '../shared/types'
 import { parseCampaignExport, ValidationError } from '../shared/validation'
 import {
@@ -287,6 +289,35 @@ function registerIpc(): void {
     if (result.canceled || !result.filePath) return { ok: false, canceled: true }
     fs.writeFileSync(result.filePath, buildMasterUnitsExport(units), 'utf8')
     return { ok: true, path: result.filePath }
+  })
+  ipcMain.handle('emblems:get', (_event, scheme: ColorSchemeId) => readEmblemDataUrl(dataRoot(), scheme))
+  ipcMain.handle('emblems:openFolder', async () => {
+    fs.mkdirSync(emblemsDir(dataRoot()), { recursive: true })
+    await shell.openPath(emblemsDir(dataRoot()))
+  })
+  ipcMain.handle('emblems:remove', () => {
+    removeCustomEmblems(dataRoot())
+    return { ok: true }
+  })
+  ipcMain.handle('emblems:import', async () => {
+    const choice = await dialog.showMessageBox({
+      type: 'question',
+      title: 'Import emblem pack',
+      message: 'Import a ZIP or PNG files, or import a folder of emblem PNGs.',
+      buttons: ['ZIP or PNG files', 'Folder', 'Cancel'],
+      defaultId: 0,
+      cancelId: 2
+    })
+    if (choice.response === 2) return { ok: false, canceled: true }
+    const result = await dialog.showOpenDialog({
+      title: choice.response === 1 ? 'Import emblem folder' : 'Import emblem pack',
+      filters: choice.response === 1 ? undefined : [
+        { name: 'Emblem pack', extensions: ['zip', 'png'] }
+      ],
+      properties: choice.response === 1 ? ['openDirectory'] : ['openFile', 'multiSelections']
+    })
+    if (result.canceled || result.filePaths.length === 0) return { ok: false, canceled: true }
+    return importEmblemSources(dataRoot(), result.filePaths)
   })
   ipcMain.handle('master:readImport', async () => {
     const result = await dialog.showOpenDialog({
