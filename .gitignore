@@ -1,0 +1,47 @@
+# Dependencies
+node_modules/
+
+# Build and packaging output
+dist/
+build/
+release/
+out/
+*.exe
+*.blockmap
+latest.yml
+builder-debug.yml
+builder-effective-config.yaml
+
+# Test screenshots and local artifacts
+screenshots/
+test-screenshots/
+test-results/
+playwright-report/
+coverage/
+*.png
+!resources/*.png
+!src/renderer/src/assets/*.png
+
+# Logs and caches
+*.log
+npm-debug.log*
+.vite/
+.cache/
+.turbo/
+*.tsbuildinfo
+
+# OS / editor
+.DS_Store
+Thumbs.db
+Desktop.ini
+.idea/
+.vscode/
+*.swp
+
+# Secrets and local env
+.env
+.env.*
+*.pem
+*.p12
+*.pfx
+*.key
