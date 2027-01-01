@@ -16,7 +16,10 @@ import {
   saveWindowBounds,
   writeAttachmentBytes
 } from '../shared/storage'
-import { pickLaunchQuote } from '../shared/quotes'
+import { ensureQuotesFile, loadLaunchQuote, quotesFilePath, restoreDefaultQuotes } from '../shared/quotesFile'
+import { buildMasterUnitsExport } from '../shared/masterUnitsFile'
+import { emblemsDir, importEmblemSources, readEmblemDataUrl, removeCustomEmblems } from '../shared/emblems'
+import type { ColorSchemeId } from '../shared/types'
 import type { AppSettings, WindowBounds } from '../shared/types'
 import { parseCampaignExport, ValidationError } from '../shared/validation'
 import {
@@ -37,7 +40,7 @@ import {
   startUpdateDownload
 } from './updates'
 
-const LAUNCH_QUOTE = pickLaunchQuote()
+let LAUNCH_QUOTE = ''
 let allowClose = false
 
 function dataRoot(): string {
@@ -267,11 +270,74 @@ function registerIpc(): void {
     allowClose = true
   }))
   ipcMain.handle('updates:open-release', () => openReleasePage())
+  ipcMain.handle('quotes:open', async () => {
+    const file = ensureQuotesFile(dataRoot())
+    await shell.openPath(file)
+    return { ok: true, path: file }
+  })
+  ipcMain.handle('quotes:restore', () => {
+    const file = restoreDefaultQuotes(dataRoot())
+    return { ok: true, path: file }
+  })
+  ipcMain.handle('quotes:path', () => quotesFilePath(dataRoot()))
+  ipcMain.handle('master:export', async (_event, units: AppDatabase['masterUnits']) => {
+    const result = await dialog.showSaveDialog({
+      title: 'Export Master Units',
+      defaultPath: 'master-units.btmu.json',
+      filters: [{ name: 'Battletech Logistics Master Units', extensions: ['json'] }]
+    })
+    if (result.canceled || !result.filePath) return { ok: false, canceled: true }
+    fs.writeFileSync(result.filePath, buildMasterUnitsExport(units), 'utf8')
+    return { ok: true, path: result.filePath }
+  })
+  ipcMain.handle('emblems:get', (_event, scheme: ColorSchemeId) => readEmblemDataUrl(dataRoot(), scheme))
+  ipcMain.handle('emblems:openFolder', async () => {
+    fs.mkdirSync(emblemsDir(dataRoot()), { recursive: true })
+    await shell.openPath(emblemsDir(dataRoot()))
+  })
+  ipcMain.handle('emblems:remove', () => {
+    removeCustomEmblems(dataRoot())
+    return { ok: true }
+  })
+  ipcMain.handle('emblems:import', async () => {
+    const choice = await dialog.showMessageBox({
+      type: 'question',
+      title: 'Import emblem pack',
+      message: 'Import a ZIP or PNG files, or import a folder of emblem PNGs.',
+      buttons: ['ZIP or PNG files', 'Folder', 'Cancel'],
+      defaultId: 0,
+      cancelId: 2
+    })
+    if (choice.response === 2) return { ok: false, canceled: true }
+    const result = await dialog.showOpenDialog({
+      title: choice.response === 1 ? 'Import emblem folder' : 'Import emblem pack',
+      filters: choice.response === 1 ? undefined : [
+        { name: 'Emblem pack', extensions: ['zip', 'png'] }
+      ],
+      properties: choice.response === 1 ? ['openDirectory'] : ['openFile', 'multiSelections']
+    })
+    if (result.canceled || result.filePaths.length === 0) return { ok: false, canceled: true }
+    return importEmblemSources(dataRoot(), result.filePaths)
+  })
+  ipcMain.handle('master:readImport', async () => {
+    const result = await dialog.showOpenDialog({
+      title: 'Import Master Units',
+      filters: [{ name: 'JSON', extensions: ['json'] }],
+      properties: ['openFile']
+    })
+    if (result.canceled || result.filePaths.length === 0) return { ok: false, canceled: true }
+    try {
+      return { ok: true, text: fs.readFileSync(result.filePaths[0], 'utf8'), path: result.filePaths[0] }
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : String(error) }
+    }
+  })
 }
 
 app.whenReady().then(() => {
   app.setAppUserModelId('com.battletechlogistics.app')
   fs.mkdirSync(dataRoot(), { recursive: true })
+  LAUNCH_QUOTE = loadLaunchQuote(dataRoot())
   registerIpc()
   createWindow()
 

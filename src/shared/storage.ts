@@ -3,7 +3,7 @@ import path from 'path'
 import { migrateDatabase, looksLikeRealData, needsMigration } from './migrations'
 import { DEFAULT_SETTINGS, normalizeSettings } from './settings'
 import type { AppSettings } from './types'
-import { createEmptyDatabase, createSeededDatabase, isDatabaseEmpty } from './sampleData'
+import { createEmptyDatabase, isDatabaseEmpty } from './sampleData'
 import { assertSafeToSave } from './validation'
 import type { AppDatabase, BackupInfo, LoadResult, SaveResult } from './types'
 
@@ -166,9 +166,9 @@ export function loadDatabase(root: string): LoadResult {
         }
       }
     }
-    const seeded = createSeededDatabase()
-    saveDatabase(root, seeded, { allowEmptyOverwrite: true, skipBackup: true })
-    return { ok: true, data: seeded }
+    const empty = createEmptyDatabase()
+    saveDatabase(root, empty, { allowEmptyOverwrite: true, skipBackup: true })
+    return { ok: true, data: empty }
   }
 
   try {
@@ -186,9 +186,9 @@ export function loadDatabase(root: string): LoadResult {
       saveSettings(root, data.settings)
     }
     if (!data.seeded && isDatabaseEmpty(data)) {
-      const seeded = createSeededDatabase()
-      saveDatabase(root, seeded, { allowEmptyOverwrite: true })
-      return { ok: true, data: seeded }
+      const empty = createEmptyDatabase()
+      saveDatabase(root, empty, { allowEmptyOverwrite: true })
+      return { ok: true, data: empty }
     }
     return { ok: true, data }
   } catch (error) {

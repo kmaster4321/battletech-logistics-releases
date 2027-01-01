@@ -1,3 +1,4 @@
+import { normalizeColorScheme } from './themes'
 import type { AppSettings, DefaultSortField } from './types'
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -11,6 +12,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   showLaunchQuote: true,
   openLastCampaignOnStart: false,
   autoDownloadUpdates: true,
+  colorScheme: 'default',
   collapsedPanels: {}
 }
 
@@ -60,6 +62,7 @@ export function normalizeSettings(raw: unknown): AppSettings {
     showLaunchQuote: input.showLaunchQuote !== false,
     openLastCampaignOnStart: Boolean(input.openLastCampaignOnStart),
     autoDownloadUpdates: input.autoDownloadUpdates !== false,
+    colorScheme: normalizeColorScheme(input.colorScheme),
     collapsedPanels:
       input.collapsedPanels && typeof input.collapsedPanels === 'object' ? { ...input.collapsedPanels } : {},
     lastCampaignId: typeof input.lastCampaignId === 'string' ? input.lastCampaignId : undefined,

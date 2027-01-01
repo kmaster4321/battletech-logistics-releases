@@ -1,3 +1,4 @@
+import { defaultExtraAmmoBreakdown } from './ammo'
 import { UNKNOWN_LOCATION, type CampaignUnit, type MasterUnit, type Supply, type SupplyCategory, type UnitType } from './types'
 import { createId } from './ids'
 
@@ -73,6 +74,6 @@ export function createEmptySupply(category: SupplyCategory): Supply {
   }
   if (category === 'armorPlating') supply.armorType = 'Standard'
   if (category === 'extraFuel') supply.fuelType = 'Hydrogen Cells'
-  if (category === 'extraAmmo') supply.ammoBreakdown = {}
+  if (category === 'extraAmmo') supply.ammoBreakdown = defaultExtraAmmoBreakdown()
   return supply
 }

@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { searchMasterUnits } from '@shared/sortFilter'
 import { UNIT_TYPE_LABELS, type MasterUnit } from '@shared/types'
+import { formatUnitTonnage } from '@shared/weightClass'
 
 export function MasterUnitCombobox({
   units,
@@ -67,7 +68,7 @@ export function MasterUnitCombobox({
               }}
             >
               <span className="combo-name">{unit.name}</span>
-              <span className="combo-meta">{UNIT_TYPE_LABELS[unit.type]} · {unit.tonnage} t · BV {unit.bv}</span>
+              <span className="combo-meta">{UNIT_TYPE_LABELS[unit.type]} · {formatUnitTonnage(unit.type, unit.tonnage)} t · BV {unit.bv}</span>
             </button>
           ))}
         </div>

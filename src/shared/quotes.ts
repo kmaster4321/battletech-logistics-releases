@@ -65,7 +65,19 @@ export const LAUNCH_QUOTES = [
   'A quiet bay is either well run or about to be very loud.'
 ]
 
-export function pickLaunchQuote(random: () => number = Math.random): string {
-  const index = Math.floor(random() * LAUNCH_QUOTES.length)
-  return LAUNCH_QUOTES[Math.max(0, Math.min(LAUNCH_QUOTES.length - 1, index))]
+export function parseQuotesFile(text: string): string[] {
+  return text
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line && !line.startsWith('#'))
+}
+
+export function defaultQuotesFileText(): string {
+  return `${LAUNCH_QUOTES.join('\n')}\n`
+}
+
+export function pickLaunchQuote(random: () => number = Math.random, pool: readonly string[] = LAUNCH_QUOTES): string {
+  const quotes = pool.length > 0 ? pool : LAUNCH_QUOTES
+  const index = Math.floor(random() * quotes.length)
+  return quotes[Math.max(0, Math.min(quotes.length - 1, index))]
 }

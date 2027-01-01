@@ -1,8 +1,10 @@
 import { ammoBreakdownRows, ammoBreakdownTotal, roundTons } from '@shared/totals'
 import type { AmmoBreakdown } from '@shared/types'
 
-export function AmmoBreakdownView({ breakdown, testId }: { breakdown: AmmoBreakdown | undefined; testId?: string }) {
-  const rows = ammoBreakdownRows(breakdown)
+export function AmmoBreakdownView({ breakdown, testId, includeZero = false }: { breakdown: AmmoBreakdown | undefined; testId?: string; includeZero?: boolean }) {
+  const rows = includeZero
+    ? Object.entries(breakdown || {}).map(([type, tons]) => ({ type, tons: Number(tons) || 0 }))
+    : ammoBreakdownRows(breakdown)
   if (rows.length === 0) {
     return <div className="ammo-empty" data-testid={testId}>No ammo listed</div>
   }

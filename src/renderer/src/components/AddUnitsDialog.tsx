@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { filterMasterUnits, sortUnits, type SortField } from '@shared/sortFilter'
 import { UNIT_TYPE_LABELS, UNIT_TYPES, type MasterUnit, type UnitType, type WeightClass } from '@shared/types'
-import { weightClassFilterLabel, weightClassesForType } from '@shared/weightClass'
+import { formatUnitTonnage, weightClassFilterLabel, weightClassesForType } from '@shared/weightClass'
 
 const RENDER_LIMIT = 250
 
@@ -77,7 +77,7 @@ export function AddUnitsDialog({
                     </td>
                     <td>{unit.name}</td>
                     <td>{UNIT_TYPE_LABELS[unit.type]}</td>
-                    <td className="num">{unit.tonnage}</td>
+                    <td className="num">{formatUnitTonnage(unit.type, unit.tonnage)}</td>
                     <td className="num">{unit.bv}</td>
                     <td>{unit.sourceBook}</td>
                   </tr>

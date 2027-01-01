@@ -2,7 +2,7 @@
 
 Offline Windows desktop app for managing Battletech tabletop fleet logistics: a Master Unit List, campaigns, forces, supplies, storage locations, and PDF rosters.
 
-Version **1.1.0**.
+Version **1.2.0**.
 
 This repository is public and holds both the source code and (when the owner publishes them) the Windows update releases.
 

@@ -84,7 +84,7 @@ function v1Database() {
 describe('1.0.0 migration', () => {
   it('migrates schema 1 data, keeps user records, and adds default supply sections', () => {
     const migrated = migrateDatabase(v1Database())
-    expect(migrated.schemaVersion).toBe(2)
+    expect(migrated.schemaVersion).toBe(3)
     expect(migrated.masterUnits[0].name).toBe('Atlas')
     const campaign = migrated.campaigns[0]
     expect(campaign.forces[0].units[0].storageLocation).toBe('Field Depot')
@@ -110,7 +110,7 @@ describe('1.0.0 migration', () => {
     expect(backup.schemaVersion).toBe(1)
     expect(backup.campaigns[0].name).toBe('Old Campaign')
     const current = JSON.parse(fs.readFileSync(path.join(root, 'database.json'), 'utf8'))
-    expect(current.schemaVersion).toBe(2)
+    expect(current.schemaVersion).toBe(3)
     expect(current.campaigns[0].forces[0].units).toHaveLength(1)
   })
 })

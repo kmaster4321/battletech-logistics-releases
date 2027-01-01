@@ -112,6 +112,25 @@ export function sumAmmoTonnage(breakdown: AmmoBreakdown | undefined): number {
   return Object.values(breakdown || {}).reduce((sum, tons) => sum + (Number(tons) || 0), 0)
 }
 
+export const DEFAULT_EXTRA_AMMO_ROWS = ['AC Ammo', 'LRM Ammo', 'SRM Ammo'] as const
+
+export function defaultExtraAmmoBreakdown(): AmmoBreakdown {
+  return { 'AC Ammo': 0, 'LRM Ammo': 0, 'SRM Ammo': 0 }
+}
+
+export function migrateExtraAmmoRows(source: AmmoBreakdown | undefined): AmmoBreakdown {
+  const migrated = migrateAmmoBreakdown(source)
+  const known = new Set(COMMON_AMMO_TYPES.map((type) => type.toLowerCase()))
+  const next: AmmoBreakdown = {}
+  for (const [type, tons] of Object.entries(migrated)) {
+    const value = Number(tons) || 0
+    const isOldKnown = known.has(type.toLowerCase())
+    if (value !== 0 || !isOldKnown) next[type] = value
+  }
+  if (Object.keys(next).length === 0) return defaultExtraAmmoBreakdown()
+  return next
+}
+
 export function customAmmoTypes(breakdown: AmmoBreakdown | undefined): string[] {
   const known = new Set(COMMON_AMMO_TYPES.map((type) => type.toLowerCase()))
   return Object.keys(breakdown || {}).filter((type) => !known.has(type.toLowerCase()))

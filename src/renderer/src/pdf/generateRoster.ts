@@ -1,6 +1,7 @@
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib'
 import { unitExpandedTitle } from '@shared/display'
 import { UNIT_TYPE_LABELS, UNIT_TYPES, type Campaign, type CampaignUnit, type Force } from '@shared/types'
+import { formatUnitTonnage } from '@shared/weightClass'
 import { computeForceTotals, formatAmmoBreakdown, formatNumber } from '@shared/totals'
 
 export async function generateRosterPdf(
@@ -107,5 +108,5 @@ export async function generateRosterPdf(
 
 export function formatRosterUnitLine(unit: CampaignUnit): string {
   const count = unit.numberOfUnits > 0 ? unit.numberOfUnits : 1
-  return `${unitExpandedTitle(unit)} | Units ${count} | ${unit.tonnage} t | BV ${unit.bv} | Cost ${unit.cost} | Loc ${unit.storageLocation} | ${unit.weaponry}`
+  return `${unitExpandedTitle(unit)} | Units ${count} | ${formatUnitTonnage(unit.type, unit.tonnage)} t | BV ${unit.bv} | Cost ${unit.cost} | Loc ${unit.storageLocation} | ${unit.weaponry}`
 }
