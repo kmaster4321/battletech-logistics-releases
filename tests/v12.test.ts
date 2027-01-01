@@ -4,7 +4,7 @@ import path from 'path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { defaultExtraAmmoBreakdown, migrateExtraAmmoRows } from '../src/shared/ammo'
 import { createEmptySupply } from '../src/shared/defaults'
-import { applyMasterUnitsImport, previewMasterUnitsImport } from '../src/shared/masterUnitsFile'
+import { applyMasterUnitsImport, importResultSummary, previewMasterUnitsImport } from '../src/shared/masterUnitsFile'
 import { migrateDatabase } from '../src/shared/migrations'
 import { parseQuotesFile, pickLaunchQuote } from '../src/shared/quotes'
 import { ensureQuotesFile, loadLaunchQuote, restoreDefaultQuotes } from '../src/shared/quotesFile'
@@ -149,6 +149,13 @@ describe('master unit import', () => {
     const imported = applyMasterUnitsImport(existing, preview.toAdd)
     expect(imported.map((unit) => unit.name)).toEqual(['Other Mech', 'Atlas', 'atlas', 'New Wasp'])
     expect(imported.find((unit) => unit.id === 'atlas')?.name).toBe('Atlas')
+  })
+
+  it('reports a completed import in past tense', () => {
+    expect(importResultSummary(302, 0)).toBe('Added 302, skipped 0 with existing names')
+    expect(importResultSummary(0, 302)).toBe('Added 0, skipped 302 with existing names')
+    const dialog = fs.readFileSync(path.join(__dirname, '../src/renderer/src/components/MasterUnitsImportDialog.tsx'), 'utf8')
+    expect(dialog).toContain('importResultSummary(preview.toAdd.length, preview.skipped.length)')
   })
 })
 

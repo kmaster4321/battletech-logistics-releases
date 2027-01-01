@@ -54,7 +54,10 @@ export function MasterUnitsImportDialog({
               className="btn primary"
               data-testid="master-import-confirm"
               disabled={preview.toAdd.length === 0}
-              onClick={() => onImport(applyMasterUnitsImport(existing, preview.toAdd), summary)}
+              onClick={() => onImport(
+                applyMasterUnitsImport(existing, preview.toAdd),
+                importResultSummary(preview.toAdd.length, preview.skipped.length)
+              )}
             >
               Import Units
             </button>

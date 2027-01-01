@@ -746,7 +746,7 @@ function MasterList({
                         <td className="num">{formatUnitTonnage(unit.type, unit.tonnage)}</td>
                         <td className="num">{unit.bv}</td>
                         <td className="num">{formatNumber(unit.cost, 0)}</td>
-                        <td>{unit.sourceBook}</td>
+                        <td className="source">{unit.sourceBook}</td>
                         <td>{unit.introduced}</td>
                         <td>{unit.weaponry}</td>
                       </tr>
