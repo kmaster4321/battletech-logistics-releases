@@ -1,6 +1,7 @@
 import { createId } from './ids'
 import type { AppDatabase, MasterUnit } from './types'
 import { SCHEMA_VERSION } from './types'
+import { DEFAULT_SETTINGS } from './settings'
 
 function unit<T extends MasterUnit>(partial: T): T {
   return partial
@@ -297,7 +298,8 @@ export function createEmptyDatabase(): AppDatabase {
     schemaVersion: SCHEMA_VERSION,
     seeded: false,
     masterUnits: [],
-    campaigns: []
+    campaigns: [],
+    settings: { ...DEFAULT_SETTINGS, collapsedPanels: {} }
   }
 }
 
@@ -306,7 +308,8 @@ export function createSeededDatabase(): AppDatabase {
     schemaVersion: SCHEMA_VERSION,
     seeded: true,
     masterUnits: createSampleMasterUnits(),
-    campaigns: []
+    campaigns: [],
+    settings: { ...DEFAULT_SETTINGS, collapsedPanels: {} }
   }
 }
 

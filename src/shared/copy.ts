@@ -12,6 +12,9 @@ export function copyMasterUnitToCampaign(master: MasterUnit): CampaignUnit {
   copy.id = createId('cunit')
   copy.storageLocation = UNKNOWN_LOCATION
   copy.sourceMasterId = master.id
+  copy.modelName = master.name
+  copy.nickname = ''
+  copy.numberOfUnits = master.numberOfUnits > 0 ? master.numberOfUnits : 1
   copy.pdfAttachments = cloneAttachments(master.pdfAttachments)
   copy.ammoBreakdown = { ...(master.ammoBreakdown || {}) }
   return copy

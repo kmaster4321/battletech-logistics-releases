@@ -1,5 +1,7 @@
-import { SCHEMA_VERSION, type AppDatabase, type Campaign, type MasterUnit } from './types'
+import { SCHEMA_VERSION, type AppDatabase, type Campaign, type CampaignUnit, type MasterUnit } from './types'
 import { createEmptyDatabase } from './sampleData'
+import { normalizeSettings } from './settings'
+import { ensureCampaignSupplies } from './supplies'
 
 export class MigrationError extends Error {
   constructor(message: string) {
@@ -24,8 +26,19 @@ function migrateFrom0(raw: Record<string, unknown>): Record<string, unknown> {
   }
 }
 
+function migrateFrom1(raw: Record<string, unknown>): Record<string, unknown> {
+  const campaigns = Array.isArray(raw.campaigns) ? (raw.campaigns as Campaign[]) : []
+  return {
+    ...raw,
+    schemaVersion: 2,
+    settings: normalizeSettings(raw.settings),
+    campaigns: campaigns.map((campaign) => ensureCampaignSupplies(normalizeCampaignUnits(campaign)))
+  }
+}
+
 const MIGRATIONS: Record<number, (raw: Record<string, unknown>) => Record<string, unknown>> = {
-  0: migrateFrom0
+  0: migrateFrom0,
+  1: migrateFrom1
 }
 
 export function migrateDatabase(raw: unknown): AppDatabase {
@@ -65,21 +78,46 @@ function normalizeDatabase(raw: Record<string, unknown>): AppDatabase {
     schemaVersion: SCHEMA_VERSION,
     seeded: Boolean(raw.seeded),
     masterUnits,
-    campaigns: campaigns.map(normalizeCampaign),
+    campaigns: campaigns.map((campaign) => ensureCampaignSupplies(normalizeCampaign(campaign))),
+    settings: normalizeSettings(raw.settings),
     ...(masterUnits.length || campaigns.length ? {} : { masterUnits: empty.masterUnits })
   }
 }
 
 function normalizeCampaign(campaign: Campaign): Campaign {
-  return {
+  return normalizeCampaignUnits({
     id: campaign.id,
     name: campaign.name || 'Untitled Campaign',
     forces: Array.isArray(campaign.forces) ? campaign.forces : [],
     supplies: Array.isArray(campaign.supplies) ? campaign.supplies : [],
     manualLocations: Array.isArray(campaign.manualLocations) ? campaign.manualLocations : [],
-    locationAttachments: campaign.locationAttachments && typeof campaign.locationAttachments === 'object'
-      ? campaign.locationAttachments
-      : {}
+    locationAttachments:
+      campaign.locationAttachments && typeof campaign.locationAttachments === 'object'
+        ? campaign.locationAttachments
+        : {}
+  })
+}
+
+function normalizeCampaignUnits(campaign: Campaign): Campaign {
+  return {
+    ...campaign,
+    forces: (campaign.forces || []).map((force) => ({
+      ...force,
+      units: (force.units || []).map(normalizeCampaignUnit),
+      pdfAttachments: force.pdfAttachments || []
+    }))
+  }
+}
+
+function normalizeCampaignUnit(unit: CampaignUnit): CampaignUnit {
+  return {
+    ...unit,
+    modelName: unit.modelName || unit.name,
+    nickname: unit.nickname || '',
+    numberOfUnits: unit.numberOfUnits > 0 ? unit.numberOfUnits : 1,
+    storageLocation: unit.storageLocation || 'Unknown',
+    pdfAttachments: unit.pdfAttachments || [],
+    ammoBreakdown: unit.ammoBreakdown || {}
   }
 }
 
@@ -89,4 +127,10 @@ export function looksLikeRealData(raw: unknown): boolean {
   const units = Array.isArray(record.masterUnits) ? record.masterUnits.length : 0
   const campaigns = Array.isArray(record.campaigns) ? record.campaigns.length : 0
   return units > 0 || campaigns > 0 || record.seeded === true
+}
+
+export function needsMigration(raw: unknown): boolean {
+  if (!raw || typeof raw !== 'object') return false
+  const version = (raw as Record<string, unknown>).schemaVersion
+  return typeof version !== 'number' || version < SCHEMA_VERSION
 }

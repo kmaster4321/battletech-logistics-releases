@@ -1,4 +1,5 @@
-export const SCHEMA_VERSION = 1
+export const SCHEMA_VERSION = 2
+export const APP_VERSION = '1.1.0'
 export const APP_DATA_FOLDER = 'BattletechLogistics'
 export const UNKNOWN_LOCATION = 'Unknown'
 export const CAMPAIGN_EXPORT_FORMAT = 'battletech-logistics-campaign'
@@ -160,6 +161,8 @@ export type MasterUnit =
 export type CampaignUnit = MasterUnit & {
   storageLocation: string
   sourceMasterId?: string
+  nickname?: string
+  modelName?: string
 }
 
 export interface Force {
@@ -190,11 +193,46 @@ export interface Campaign {
   locationAttachments: Record<string, PdfAttachment[]>
 }
 
+export type DefaultSortField =
+  | 'name'
+  | 'tonnage'
+  | 'bv'
+  | 'cost'
+  | 'sourceBook'
+  | 'introduced'
+  | 'armorPointsTotal'
+  | 'ammoTonnage'
+  | 'numberOfUnits'
+
+export interface AppSettings {
+  autoSaveIntervalMinutes: number
+  masterListVisible: boolean
+  backupsKept: number
+  confirmBeforeDelete: boolean
+  defaultSort: DefaultSortField
+  defaultSortDir: 'asc' | 'desc'
+  uiScale: number
+  showLaunchQuote: boolean
+  openLastCampaignOnStart: boolean
+  collapsedPanels: Record<string, boolean>
+  lastCampaignId?: string
+  lastView?: string
+}
+
+export interface WindowBounds {
+  x?: number
+  y?: number
+  width: number
+  height: number
+  maximized?: boolean
+}
+
 export interface AppDatabase {
   schemaVersion: number
   seeded: boolean
   masterUnits: MasterUnit[]
   campaigns: Campaign[]
+  settings: AppSettings
 }
 
 export interface CampaignExportFile {

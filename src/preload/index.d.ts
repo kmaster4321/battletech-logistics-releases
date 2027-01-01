@@ -1,5 +1,6 @@
 import type {
   AppDatabase,
+  AppSettings,
   BackupInfo,
   Campaign,
   LoadResult,
@@ -9,7 +10,7 @@ import type {
 } from '../shared/types'
 
 export interface BattletechApi {
-  getAppInfo: () => Promise<{ version: string; dataPath: string; packaged: boolean }>
+  getAppInfo: () => Promise<{ version: string; dataPath: string; packaged: boolean; launchQuote: string }>
   loadState: () => Promise<LoadResult>
   saveState: (data: AppDatabase) => Promise<SaveResult>
   listBackups: () => Promise<BackupInfo[]>
@@ -21,6 +22,10 @@ export interface BattletechApi {
   exportCampaign: (campaign: Campaign) => Promise<{ ok: boolean; canceled?: boolean; path?: string }>
   importCampaign: () => Promise<{ ok: boolean; canceled?: boolean; campaign?: Campaign; error?: string }>
   checkForUpdates: () => Promise<UpdateCheckResult>
+  loadSettings: () => Promise<AppSettings>
+  saveSettings: (settings: AppSettings) => Promise<{ ok: boolean }>
+  notifyCloseReady: () => Promise<void>
+  onFlushSave: (handler: () => void) => () => void
 }
 
 declare global {

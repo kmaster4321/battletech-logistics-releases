@@ -28,7 +28,7 @@ The pack script uses `--publish never`. No GitHub token is embedded in the app.
 
 ## Publish a GitHub Release
 
-1. Create a tag that matches the app version, for example `v1.0.0`.
+1. Create a tag that matches the app version, for example `v1.1.0`.
 2. Create a GitHub Release for that tag on `kmaster4321/battletech-logistics-releases`.
 3. Upload:
    - the NSIS installer

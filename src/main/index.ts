@@ -9,12 +9,18 @@ import {
   copyAttachment,
   listBackups,
   loadDatabase,
+  loadSettings,
+  loadWindowBounds,
   readAttachmentBytes,
   resolveStoragePaths,
   restoreBackup,
   saveDatabase,
+  saveSettings,
+  saveWindowBounds,
   writeAttachmentBytes
 } from '../shared/storage'
+import { pickLaunchQuote } from '../shared/quotes'
+import type { AppSettings, WindowBounds } from '../shared/types'
 import { parseCampaignExport, ValidationError } from '../shared/validation'
 import {
   APP_DATA_FOLDER,
@@ -28,6 +34,8 @@ import {
 } from '../shared/types'
 
 const UPDATE_TIMEOUT_MS = 8000
+const LAUNCH_QUOTE = pickLaunchQuote()
+let allowClose = false
 
 function dataRoot(): string {
   return path.join(app.getPath('appData'), APP_DATA_FOLDER)
@@ -40,9 +48,12 @@ function preloadPath(): string {
 }
 
 function createWindow(): BrowserWindow {
+  const saved = loadWindowBounds(dataRoot()) as WindowBounds | null
   const win = new BrowserWindow({
-    width: 1280,
-    height: 800,
+    width: saved?.width || 1280,
+    height: saved?.height || 800,
+    x: saved?.x,
+    y: saved?.y,
     minWidth: 1024,
     minHeight: 680,
     show: false,
@@ -57,7 +68,31 @@ function createWindow(): BrowserWindow {
     }
   })
 
-  win.on('ready-to-show', () => win.show())
+  win.on('ready-to-show', () => {
+    if (saved?.maximized) win.maximize()
+    win.show()
+  })
+
+  const persistBounds = () => {
+    if (win.isDestroyed()) return
+    const bounds = win.getBounds()
+    saveWindowBounds(dataRoot(), {
+      ...bounds,
+      maximized: win.isMaximized()
+    })
+  }
+  win.on('resize', persistBounds)
+  win.on('move', persistBounds)
+  win.on('close', (event) => {
+    persistBounds()
+    if (allowClose) return
+    event.preventDefault()
+    win.webContents.send('app:flush-save')
+    setTimeout(() => {
+      allowClose = true
+      if (!win.isDestroyed()) win.close()
+    }, 1500)
+  })
 
   if (process.env.ELECTRON_RENDERER_URL) {
     win.loadURL(process.env.ELECTRON_RENDERER_URL)
@@ -168,8 +203,19 @@ function registerIpc(): void {
   ipcMain.handle('app:info', () => ({
     version: app.getVersion(),
     dataPath: dataRoot(),
-    packaged: app.isPackaged
+    packaged: app.isPackaged,
+    launchQuote: LAUNCH_QUOTE
   }))
+  ipcMain.handle('settings:load', () => loadSettings(dataRoot()))
+  ipcMain.handle('settings:save', (_event, settings: AppSettings) => {
+    saveSettings(dataRoot(), settings)
+    return { ok: true }
+  })
+  ipcMain.handle('data:close-ready', () => {
+    allowClose = true
+    const win = BrowserWindow.getAllWindows()[0]
+    if (win && !win.isDestroyed()) win.close()
+  })
 
   ipcMain.handle('data:load', () => loadDatabase(dataRoot()))
   ipcMain.handle('data:save', (_event, data: AppDatabase) => saveDatabase(dataRoot(), data))
@@ -243,7 +289,10 @@ function registerIpc(): void {
   ipcMain.handle('campaign:import', async () => {
     const result = await dialog.showOpenDialog({
       title: 'Import Campaign',
-      filters: [{ name: 'Battletech Logistics Campaign', extensions: ['json'] }],
+      filters: [
+        { name: 'All files', extensions: ['*'] },
+        { name: 'Battletech Logistics Campaign', extensions: ['json'] }
+      ],
       properties: ['openFile']
     })
     if (result.canceled || result.filePaths.length === 0) return { ok: false, canceled: true }

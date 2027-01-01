@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { COMMON_AMMO_TYPES, customAmmoTypes, sumAmmoTonnage } from '@shared/ammo'
 import { copyMasterUnitToCampaign } from '@shared/copy'
 import { createEmptyMasterUnit, createEmptySupply } from '@shared/defaults'
+import { unitDisplayName, unitExpandedTitle } from '@shared/display'
 import { createId } from '@shared/ids'
 import {
   allCampaignLocations,
@@ -11,6 +13,8 @@ import {
   resolveShipLocationName
 } from '@shared/locations'
 import { filterMasterUnits, sortUnits, type SortField } from '@shared/sortFilter'
+import { DEFAULT_SETTINGS, normalizeSettings } from '@shared/settings'
+import { ensureCampaignSupplies } from '@shared/supplies'
 import { computeForceTotals, formatAmmoBreakdown, formatNumber } from '@shared/totals'
 import {
   SUPPLY_CATEGORIES,
@@ -19,6 +23,7 @@ import {
   UNIT_TYPES,
   UNKNOWN_LOCATION,
   type AppDatabase,
+  type AppSettings,
   type Campaign,
   type CampaignUnit,
   type Force,
@@ -41,6 +46,7 @@ type View =
   | { kind: 'campaign'; campaignId: string; tab: 'forces' | 'supplies' | 'locations' | 'data' }
   | { kind: 'force'; campaignId: string; forceId: string }
   | { kind: 'about' }
+  | { kind: 'settings' }
 
 type EditorState =
   | { scope: 'master'; unit: MasterUnit }
@@ -48,15 +54,63 @@ type EditorState =
 
 export default function App() {
   const [db, setDb] = useState<AppDatabase | null>(null)
+  const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS)
   const [loadError, setLoadError] = useState<LoadFailure | null>(null)
   const [view, setView] = useState<View>({ kind: 'master' })
   const [status, setStatus] = useState('Loading…')
+  const [dirty, setDirty] = useState(false)
+  const [lastSaved, setLastSaved] = useState<string>('')
   const [banner, setBanner] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null)
   const [editor, setEditor] = useState<EditorState | null>(null)
   const [pdfView, setPdfView] = useState<PdfAttachment | null>(null)
-  const [appInfo, setAppInfo] = useState({ version: '1.0.0', dataPath: '' })
+  const [appInfo, setAppInfo] = useState({ version: '1.1.0', dataPath: '', launchQuote: '' })
+  const [rename, setRename] = useState<{ title: string; value: string; onSave: (value: string) => void } | null>(null)
   const saveTimer = useRef<number | null>(null)
   const dbRef = useRef<AppDatabase | null>(null)
+  const settingsRef = useRef(settings)
+  const dirtyRef = useRef(false)
+
+  const applySettings = (next: AppSettings) => {
+    const normalized = normalizeSettings(next)
+    setSettings(normalized)
+    settingsRef.current = normalized
+    document.documentElement.style.fontSize = `${16 * normalized.uiScale}px`
+    void window.battletech.saveSettings(normalized)
+    if (dbRef.current) {
+      dbRef.current = { ...dbRef.current, settings: normalized }
+      setDb(dbRef.current)
+    }
+  }
+
+  const saveNow = async () => {
+    const current = dbRef.current
+    if (!current) return
+    const payload = { ...current, settings: settingsRef.current }
+    const result = await window.battletech.saveState(payload)
+    if (result.ok) {
+      dirtyRef.current = false
+      setDirty(false)
+      const stamp = new Date().toLocaleTimeString()
+      setLastSaved(stamp)
+      setStatus(`Saved ${stamp}`)
+    } else {
+      setStatus(`Save failed: ${result.error}`)
+    }
+  }
+
+  const persist = (next: AppDatabase) => {
+    const withSettings = { ...next, settings: settingsRef.current }
+    setDb(withSettings)
+    dbRef.current = withSettings
+    dirtyRef.current = true
+    setDirty(true)
+    setStatus('Unsaved changes')
+    if (saveTimer.current) window.clearTimeout(saveTimer.current)
+    const delay = settingsRef.current.autoSaveIntervalMinutes * 60 * 1000
+    saveTimer.current = window.setTimeout(() => {
+      void saveNow()
+    }, delay)
+  }
 
   useEffect(() => {
     void (async () => {
@@ -68,9 +122,21 @@ export default function App() {
         setStatus('Data recovery required')
         return
       }
+      const loadedSettings = normalizeSettings(result.data.settings)
+      setSettings(loadedSettings)
+      settingsRef.current = loadedSettings
+      document.documentElement.style.fontSize = `${16 * loadedSettings.uiScale}px`
       setDb(result.data)
       dbRef.current = result.data
+      setLastSaved(new Date().toLocaleTimeString())
       setStatus(result.recoveredFromBackup ? `Restored from ${result.recoveredFromBackup}` : 'Ready')
+      if (loadedSettings.openLastCampaignOnStart && loadedSettings.lastCampaignId) {
+        const found = result.data.campaigns.find((c) => c.id === loadedSettings.lastCampaignId)
+        if (found) setView({ kind: 'campaign', campaignId: found.id, tab: 'forces' })
+        else if (!loadedSettings.masterListVisible) setView({ kind: 'campaigns' })
+      } else if (!loadedSettings.masterListVisible) {
+        setView({ kind: 'campaigns' })
+      }
       void window.battletech.checkForUpdates().then((update) => {
         if (update.status === 'available') setBanner({ kind: 'ok', text: update.message })
       })
@@ -82,23 +148,43 @@ export default function App() {
       const campaign = (event as CustomEvent<Campaign>).detail
       const current = dbRef.current
       if (!current || !campaign) return
-      persist({ ...current, campaigns: [...current.campaigns, campaign] })
+      persist({ ...current, campaigns: [...current.campaigns, ensureCampaignSupplies(campaign)] })
       setView({ kind: 'campaign', campaignId: campaign.id, tab: 'forces' })
     }
     window.addEventListener('bt-import', onImport)
     return () => window.removeEventListener('bt-import', onImport)
   }, [])
 
-  const persist = (next: AppDatabase) => {
-    setDb(next)
-    dbRef.current = next
-    if (saveTimer.current) window.clearTimeout(saveTimer.current)
-    saveTimer.current = window.setTimeout(() => {
-      void window.battletech.saveState(next).then((result) => {
-        setStatus(result.ok ? `Saved ${new Date().toLocaleTimeString()}` : `Save failed: ${result.error}`)
-      })
-    }, 350)
-  }
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
+        event.preventDefault()
+        void saveNow()
+      }
+      if (event.key === 'Escape') {
+        setEditor(null)
+        setPdfView(null)
+        setRename(null)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    const stop = window.battletech.onFlushSave(() => {
+      void saveNow().then(() => window.battletech.notifyCloseReady())
+    })
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      stop()
+    }
+  }, [])
+
+  useEffect(() => {
+    if (view.kind !== 'campaign' && view.kind !== 'force') return
+    if (settingsRef.current.lastCampaignId === view.campaignId) return
+    const next = { ...settingsRef.current, lastCampaignId: view.campaignId, lastView: view.kind }
+    settingsRef.current = next
+    setSettings(next)
+    void window.battletech.saveSettings(next)
+  }, [view])
 
   const campaign = useMemo(() => {
     if (!db) return null
@@ -107,6 +193,8 @@ export default function App() {
     }
     return null
   }, [db, view])
+
+  const confirmDelete = (message: string) => !settings.confirmBeforeDelete || confirm(message)
 
   if (loadError) {
     return (
@@ -117,36 +205,20 @@ export default function App() {
             <div className="banner error">{loadError.error}</div>
             <p>Your campaign files were not overwritten. Restore the latest automatic backup to continue.</p>
             <div className="toolbar">
-              <button
-                className="btn primary"
-                data-testid="restore-backup"
-                onClick={() => {
-                  void window.battletech.restoreBackup().then((result) => {
-                    if (!result.ok) {
-                      setBanner({ kind: 'error', text: result.error })
-                      return
-                    }
-                    setLoadError(null)
-                    setDb(result.data)
-                    dbRef.current = result.data
-                    setStatus(`Restored from ${result.recoveredFromBackup}`)
-                  })
-                }}
-              >
-                Restore Latest Backup
-              </button>
-              <button className="btn" onClick={() => void window.battletech.openDataFolder()}>
-                Open Data Folder
-              </button>
+              <button className="btn primary" data-testid="restore-backup" onClick={() => {
+                void window.battletech.restoreBackup().then((result) => {
+                  if (!result.ok) {
+                    setBanner({ kind: 'error', text: result.error })
+                    return
+                  }
+                  setLoadError(null)
+                  setDb(result.data)
+                  dbRef.current = result.data
+                  setStatus(`Restored from ${result.recoveredFromBackup}`)
+                })
+              }}>Restore Latest Backup</button>
+              <button className="btn" onClick={() => void window.battletech.openDataFolder()}>Open Data Folder</button>
             </div>
-            {banner && <div className={`banner ${banner.kind}`}>{banner.text}</div>}
-            <ul>
-              {loadError.backups.map((b) => (
-                <li key={b.name}>
-                  {b.name} · {new Date(b.savedAt).toLocaleString()}
-                </li>
-              ))}
-            </ul>
           </div>
         </div>
       </div>
@@ -179,9 +251,11 @@ export default function App() {
           <p>Technical readout · v{appInfo.version}</p>
         </div>
         <nav className="nav">
-          <button className={view.kind === 'master' ? 'active' : ''} data-testid="nav-master" onClick={() => setView({ kind: 'master' })}>
-            Master Unit List
-          </button>
+          {settings.masterListVisible && (
+            <button className={view.kind === 'master' ? 'active' : ''} data-testid="nav-master" onClick={() => setView({ kind: 'master' })}>
+              Master Unit List
+            </button>
+          )}
           <button className={view.kind === 'campaigns' ? 'active' : ''} data-testid="nav-campaigns" onClick={() => setView({ kind: 'campaigns' })}>
             Campaigns
           </button>
@@ -197,11 +271,17 @@ export default function App() {
               </button>
             ))}
           </div>
+          <button className={view.kind === 'settings' ? 'active' : ''} data-testid="nav-settings" onClick={() => setView({ kind: 'settings' })}>
+            Settings
+          </button>
           <button className={view.kind === 'about' ? 'active' : ''} onClick={() => setView({ kind: 'about' })}>
             Data & Updates
           </button>
         </nav>
         <div className="sidebar-footer">
+          <button className="btn primary" data-testid="manual-save" title="Save now (Ctrl+S)" onClick={() => void saveNow()}>
+            Save
+          </button>
           <button
             className="btn gold"
             data-testid="check-updates"
@@ -213,7 +293,9 @@ export default function App() {
           >
             Check for updates
           </button>
-          <div className="small muted">{status}</div>
+          <div className="small muted" data-testid="save-indicator">
+            {dirty ? 'Unsaved changes' : lastSaved ? `Saved ${lastSaved}` : status}
+          </div>
         </div>
       </aside>
 
@@ -221,7 +303,9 @@ export default function App() {
         <header className="topbar">
           <div>
             <h2>{titleFor(view, campaign)}</h2>
-            <div className="meta">Offline fleet logistics · data stays in {appInfo.dataPath || '%APPDATA%/BattletechLogistics'}</div>
+            {settings.showLaunchQuote && appInfo.launchQuote && (
+              <div className="meta" data-testid="launch-quote">{appInfo.launchQuote}</div>
+            )}
           </div>
         </header>
         {banner && (
@@ -231,30 +315,42 @@ export default function App() {
           </div>
         )}
         <div className="content">
-          {view.kind === 'master' && (
+          {view.kind === 'master' && settings.masterListVisible && (
             <MasterList
               db={db}
+              settings={settings}
+              confirmDelete={confirmDelete}
               onChange={persist}
               onEdit={(unit) => setEditor({ scope: 'master', unit })}
               onAddToForce={(unit) => addMasterToForce(db, unit, persist, setView, setBanner)}
             />
           )}
           {view.kind === 'campaigns' && (
-            <CampaignList
-              db={db}
-              onChange={persist}
-              onOpen={(id) => setView({ kind: 'campaign', campaignId: id, tab: 'forces' })}
-            />
+            <CampaignList db={db} confirmDelete={confirmDelete} onChange={persist} onOpen={(id) => setView({ kind: 'campaign', campaignId: id, tab: 'forces' })} />
           )}
           {view.kind === 'campaign' && campaign && (
             <CampaignScreen
               campaign={campaign}
               tab={view.tab}
+              confirmDelete={confirmDelete}
               onTab={(tab) => setView({ kind: 'campaign', campaignId: campaign.id, tab })}
               onChange={(next) => updateCampaign(campaign.id, () => next)}
               onOpenForce={(forceId) => setView({ kind: 'force', campaignId: campaign.id, forceId })}
+              onRenameForce={(force) => setRename({
+                title: 'Rename Force',
+                value: force.name,
+                onSave: (name) => updateCampaign(campaign.id, (c) => ({
+                  ...c,
+                  forces: c.forces.map((f) => (f.id === force.id ? { ...f, name } : f))
+                }))
+              })}
               onViewPdf={setPdfView}
               onBanner={setBanner}
+              onRenameLocation={(location) => setRename({
+                title: 'Rename Location',
+                value: location,
+                onSave: (name) => updateCampaign(campaign.id, (c) => renameLocationReferences(c, location, name))
+              })}
             />
           )}
           {view.kind === 'force' && campaign && (
@@ -262,14 +358,48 @@ export default function App() {
               campaign={campaign}
               force={campaign.forces.find((f) => f.id === view.forceId) || null}
               masterUnits={db.masterUnits}
+              settings={settings}
+              confirmDelete={confirmDelete}
+              onTogglePanel={(key) => applySettings({
+                ...settingsRef.current,
+                collapsedPanels: { ...settingsRef.current.collapsedPanels, [key]: !settingsRef.current.collapsedPanels[key] }
+              })}
               onBack={() => setView({ kind: 'campaign', campaignId: campaign.id, tab: 'forces' })}
               onChange={(next) => updateCampaign(campaign.id, () => next)}
               onEdit={(unit) => setEditor({ scope: 'campaign', campaignId: campaign.id, forceId: view.forceId, unit })}
+              onNickname={(unit) => setRename({
+                title: 'Nickname Unit',
+                value: unit.nickname || '',
+                onSave: (nickname) => updateCampaign(campaign.id, (c) => {
+                  const previous = unit
+                  let next: Campaign = {
+                    ...c,
+                    forces: c.forces.map((f) => ({
+                      ...f,
+                      units: f.units.map((u) => (u.id === unit.id ? { ...u, nickname, modelName: u.modelName || u.name } : u))
+                    }))
+                  }
+                  if (previous.type === 'dropship' || previous.type === 'spaceShip') {
+                    const updated = next.forces.flatMap((f) => f.units).find((u) => u.id === unit.id)!
+                    next = renameLocationReferences(next, resolveShipLocationName(c, previous), resolveShipLocationName(next, updated))
+                  }
+                  return next
+                })
+              })}
               onViewPdf={setPdfView}
+            />
+          )}
+          {view.kind === 'about' && (
+            <AboutScreen
+              dataPath={appInfo.dataPath}
+              version={appInfo.version}
+              campaigns={db.campaigns}
               onBanner={setBanner}
             />
           )}
-          {view.kind === 'about' && <AboutScreen dataPath={appInfo.dataPath} version={appInfo.version} />}
+          {view.kind === 'settings' && (
+            <SettingsScreen settings={settings} onChange={applySettings} />
+          )}
         </div>
       </section>
 
@@ -295,6 +425,7 @@ export default function App() {
             } else {
               updateCampaign(editor.campaignId, (c) => {
                 const previous = c.forces.flatMap((f) => f.units).find((u) => u.id === editor.unit.id)
+                const saved = { ...(editor.unit as CampaignUnit), modelName: (editor.unit as CampaignUnit).modelName || editor.unit.name }
                 let next: Campaign = {
                   ...c,
                   forces: c.forces.map((f) =>
@@ -303,17 +434,13 @@ export default function App() {
                       : {
                           ...f,
                           units: f.units.some((u) => u.id === editor.unit.id)
-                            ? f.units.map((u) => (u.id === editor.unit.id ? (editor.unit as CampaignUnit) : u))
-                            : [...f.units, editor.unit as CampaignUnit]
+                            ? f.units.map((u) => (u.id === editor.unit.id ? saved : u))
+                            : [...f.units, saved]
                         }
                   )
                 }
-                if (previous && (previous.type === 'dropship' || previous.type === 'spaceShip') && previous.name !== editor.unit.name) {
-                  next = renameLocationReferences(
-                    next,
-                    resolveShipLocationName(c, previous),
-                    resolveShipLocationName(next, editor.unit as CampaignUnit)
-                  )
+                if (previous && (previous.type === 'dropship' || previous.type === 'spaceShip')) {
+                  next = renameLocationReferences(next, resolveShipLocationName(c, previous), resolveShipLocationName(next, saved))
                 }
                 return next
               })
@@ -328,15 +455,25 @@ export default function App() {
           <div className="modal">
             <div className="panel-h">
               <span>PDF Viewer</span>
-              <button className="btn" onClick={() => setPdfView(null)}>
-                Close
-              </button>
+              <button className="btn" onClick={() => setPdfView(null)}>Close</button>
             </div>
             <div className="panel-b">
               <PdfViewer storedName={pdfView.storedName} filename={pdfView.filename} />
             </div>
           </div>
         </div>
+      )}
+
+      {rename && (
+        <RenameDialog
+          title={rename.title}
+          value={rename.value}
+          onCancel={() => setRename(null)}
+          onSave={(value) => {
+            rename.onSave(value)
+            setRename(null)
+          }}
+        />
       )}
     </div>
   )
@@ -346,6 +483,7 @@ function titleFor(view: View, campaign: Campaign | null): string {
   if (view.kind === 'master') return 'Master Unit List'
   if (view.kind === 'campaigns') return 'Campaigns'
   if (view.kind === 'about') return 'Data & Updates'
+  if (view.kind === 'settings') return 'Settings'
   if (view.kind === 'force') return campaign ? `${campaign.name} · Force` : 'Force'
   return campaign ? campaign.name : 'Campaign'
 }
@@ -370,12 +508,7 @@ function addMasterToForce(
   persist({
     ...db,
     campaigns: db.campaigns.map((c, i) =>
-      i === 0
-        ? {
-            ...c,
-            forces: c.forces.map((f, fi) => (fi === 0 ? { ...f, units: [...f.units, copy] } : f))
-          }
-        : c
+      i === 0 ? { ...c, forces: c.forces.map((f, fi) => (fi === 0 ? { ...f, units: [...f.units, copy] } : f)) } : c
     )
   })
   setView({ kind: 'force', campaignId: campaign.id, forceId: campaign.forces[0].id })
@@ -383,12 +516,11 @@ function addMasterToForce(
 }
 
 function MasterList({
-  db,
-  onChange,
-  onEdit,
-  onAddToForce
+  db, settings, confirmDelete, onChange, onEdit, onAddToForce
 }: {
   db: AppDatabase
+  settings: AppSettings
+  confirmDelete: (message: string) => boolean
   onChange: (db: AppDatabase) => void
   onEdit: (unit: MasterUnit) => void
   onAddToForce: (unit: MasterUnit) => void
@@ -396,15 +528,10 @@ function MasterList({
   const [type, setType] = useState<UnitType | 'all'>('all')
   const [search, setSearch] = useState('')
   const [weight, setWeight] = useState<WeightClass | 'All'>('All')
-  const [sort, setSort] = useState<SortField>('name')
-  const [dir, setDir] = useState<'asc' | 'desc'>('asc')
+  const [sort, setSort] = useState<SortField>(settings.defaultSort)
+  const [dir, setDir] = useState<'asc' | 'desc'>(settings.defaultSortDir)
   const [selected, setSelected] = useState<string | null>(null)
-
-  const filtered = sortUnits(
-    filterMasterUnits(db.masterUnits, { type, search, weightClass: type === 'all' ? 'All' : weight }),
-    sort,
-    dir
-  )
+  const filtered = sortUnits(filterMasterUnits(db.masterUnits, { type, search, weightClass: type === 'all' ? 'All' : weight }), sort, dir)
   const selectedUnit = db.masterUnits.find((u) => u.id === selected) || null
   const weightOptions = type === 'all' ? [] : weightClassesForType(type)
 
@@ -413,29 +540,19 @@ function MasterList({
       <div className="panel">
         <div className="panel-h">
           <span>Filters & Sorting</span>
-          <button
-            className="btn primary"
-            data-testid="add-master-unit"
-            onClick={() => onEdit(createEmptyMasterUnit(type === 'all' ? 'mech' : type))}
-          >
-            Add Unit
-          </button>
+          <button className="btn primary" data-testid="add-master-unit" onClick={() => onEdit(createEmptyMasterUnit(type === 'all' ? 'mech' : type))}>Add Unit</button>
         </div>
         <div className="panel-b">
           <div className="filters">
             <select data-testid="filter-type" value={type} onChange={(e) => { setType(e.target.value as UnitType | 'all'); setWeight('All') }}>
               <option value="all">All types</option>
-              {UNIT_TYPES.map((t) => (
-                <option key={t} value={t}>{UNIT_TYPE_LABELS[t]}</option>
-              ))}
+              {UNIT_TYPES.map((t) => <option key={t} value={t}>{UNIT_TYPE_LABELS[t]}</option>)}
             </select>
             <input className="search-input" data-testid="filter-search" placeholder="Search name, book, weapons" value={search} onChange={(e) => setSearch(e.target.value)} />
             {weightOptions.length > 0 && (
               <select data-testid="filter-weight" value={weight} onChange={(e) => setWeight(e.target.value as WeightClass | 'All')}>
                 <option value="All">All weight classes</option>
-                {weightOptions.map((w) => (
-                  <option key={w} value={w}>{type === 'all' ? w : weightClassFilterLabel(type, w)}</option>
-                ))}
+                {weightOptions.map((w) => <option key={w} value={w}>{type === 'all' ? w : weightClassFilterLabel(type, w)}</option>)}
               </select>
             )}
             <select value={sort} onChange={(e) => setSort(e.target.value as SortField)}>
@@ -445,8 +562,6 @@ function MasterList({
               <option value="cost">Sort: Cost</option>
               <option value="sourceBook">Sort: Source Book</option>
               <option value="introduced">Sort: Introduced</option>
-              <option value="armorPointsTotal">Sort: Armor Points</option>
-              <option value="ammoTonnage">Sort: Ammo Tonnage</option>
             </select>
             <button className="btn" onClick={() => setDir(dir === 'asc' ? 'desc' : 'asc')}>{dir === 'asc' ? 'Ascending' : 'Descending'}</button>
           </div>
@@ -455,6 +570,7 @@ function MasterList({
       <div className="panel">
         <div className="panel-h"><span>Units ({filtered.length})</span></div>
         <div className="panel-b" style={{ overflowX: 'auto' }}>
+          {filtered.length === 0 && <p className="muted">No units match the current filters.</p>}
           <table className="spec" data-testid="master-table">
             <thead>
               <tr>
@@ -481,25 +597,15 @@ function MasterList({
             <div className="toolbar" style={{ marginTop: 10 }}>
               <button className="btn" data-testid="edit-master-unit" onClick={() => onEdit(selectedUnit)}>Edit</button>
               <button className="btn primary" data-testid="add-to-force" onClick={() => onAddToForce(selectedUnit)}>Add to Force</button>
-              <button
-                className="btn danger"
-                onClick={() => {
-                  if (!confirm(`Delete ${selectedUnit.name} from the Master List? Campaign copies are not affected.`)) return
-                  onChange({ ...db, masterUnits: db.masterUnits.filter((u) => u.id !== selectedUnit.id) })
-                  setSelected(null)
-                }}
-              >
-                Delete
-              </button>
-              <AttachButtons
-                attachments={selectedUnit.pdfAttachments}
-                onChange={(pdfAttachments) =>
-                  onChange({
-                    ...db,
-                    masterUnits: db.masterUnits.map((u) => (u.id === selectedUnit.id ? { ...u, pdfAttachments } : u))
-                  })
-                }
-              />
+              <button className="btn danger" onClick={() => {
+                if (!confirmDelete(`Delete ${selectedUnit.name} from the Master List? Campaign copies are not affected.`)) return
+                onChange({ ...db, masterUnits: db.masterUnits.filter((u) => u.id !== selectedUnit.id) })
+                setSelected(null)
+              }}>Delete</button>
+              <AttachButtons attachments={selectedUnit.pdfAttachments} onChange={(pdfAttachments) => onChange({
+                ...db,
+                masterUnits: db.masterUnits.map((u) => (u.id === selectedUnit.id ? { ...u, pdfAttachments } : u))
+              })} />
             </div>
           )}
         </div>
@@ -508,12 +614,9 @@ function MasterList({
   )
 }
 
-function CampaignList({
-  db,
-  onChange,
-  onOpen
-}: {
+function CampaignList({ db, confirmDelete, onChange, onOpen }: {
   db: AppDatabase
+  confirmDelete: (message: string) => boolean
   onChange: (db: AppDatabase) => void
   onOpen: (id: string) => void
 }) {
@@ -522,29 +625,24 @@ function CampaignList({
     <div className="panel">
       <div className="panel-h"><span>Campaign Roster</span></div>
       <div className="panel-b">
-        <form
-          className="toolbar"
-          onSubmit={(e) => {
-            e.preventDefault()
-            const trimmed = name.trim() || 'New Campaign'
-            const campaign: Campaign = {
-              id: createId('camp'),
-              name: trimmed,
-              forces: [],
-              supplies: [],
-              manualLocations: [],
-              locationAttachments: {}
-            }
-            onChange({ ...db, campaigns: [...db.campaigns, campaign] })
-            setName('')
-            onOpen(campaign.id)
-          }}
-        >
+        <form className="toolbar" onSubmit={(e) => {
+          e.preventDefault()
+          const campaign = ensureCampaignSupplies({
+            id: createId('camp'),
+            name: name.trim() || 'New Campaign',
+            forces: [],
+            supplies: [],
+            manualLocations: [],
+            locationAttachments: {}
+          })
+          onChange({ ...db, campaigns: [...db.campaigns, campaign] })
+          setName('')
+          onOpen(campaign.id)
+        }}>
           <input data-testid="campaign-name" placeholder="New campaign name" value={name} onChange={(e) => setName(e.target.value)} />
-          <button className="btn primary" data-testid="create-campaign" type="submit">
-            Create Campaign
-          </button>
+          <button className="btn primary" data-testid="create-campaign" type="submit">Create Campaign</button>
         </form>
+        {db.campaigns.length === 0 && <p className="muted">No campaigns yet. Create one to start a roster.</p>}
         <table className="spec">
           <thead><tr><th>Name</th><th className="num">Forces</th><th className="num">Supplies</th><th></th></tr></thead>
           <tbody>
@@ -555,16 +653,10 @@ function CampaignList({
                 <td className="num">{c.supplies.length}</td>
                 <td>
                   <button className="btn" onClick={() => onOpen(c.id)}>Open</button>
-                  <button
-                    className="btn danger"
-                    style={{ marginLeft: 6 }}
-                    onClick={() => {
-                      if (!confirm(`Delete campaign ${c.name}?`)) return
-                      onChange({ ...db, campaigns: db.campaigns.filter((x) => x.id !== c.id) })
-                    }}
-                  >
-                    Delete
-                  </button>
+                  <button className="btn danger" style={{ marginLeft: 6 }} onClick={() => {
+                    if (!confirmDelete(`Delete campaign ${c.name}?`)) return
+                    onChange({ ...db, campaigns: db.campaigns.filter((x) => x.id !== c.id) })
+                  }}>Delete</button>
                 </td>
               </tr>
             ))}
@@ -576,21 +668,18 @@ function CampaignList({
 }
 
 function CampaignScreen({
-  campaign,
-  tab,
-  onTab,
-  onChange,
-  onOpenForce,
-  onViewPdf,
-  onBanner
+  campaign, tab, confirmDelete, onTab, onChange, onOpenForce, onRenameForce, onViewPdf, onBanner, onRenameLocation
 }: {
   campaign: Campaign
   tab: 'forces' | 'supplies' | 'locations' | 'data'
+  confirmDelete: (message: string) => boolean
   onTab: (tab: 'forces' | 'supplies' | 'locations' | 'data') => void
   onChange: (campaign: Campaign) => void
   onOpenForce: (forceId: string) => void
+  onRenameForce: (force: Force) => void
   onViewPdf: (att: PdfAttachment) => void
   onBanner: (b: { kind: 'ok' | 'error'; text: string }) => void
+  onRenameLocation: (location: string) => void
 }) {
   const [forceName, setForceName] = useState('')
   const [append, setAppend] = useState(true)
@@ -606,29 +695,28 @@ function CampaignScreen({
         <div className="panel">
           <div className="panel-h"><span>Forces</span></div>
           <div className="panel-b">
-            <form
-              className="toolbar"
-              onSubmit={(e) => {
-                e.preventDefault()
-                const force: Force = { id: createId('force'), name: forceName.trim() || 'New Force', units: [], pdfAttachments: [] }
-                onChange({ ...campaign, forces: [...campaign.forces, force] })
-                setForceName('')
-                onOpenForce(force.id)
-              }}
-            >
+            <form className="toolbar" onSubmit={(e) => {
+              e.preventDefault()
+              const force: Force = { id: createId('force'), name: forceName.trim() || 'New Force', units: [], pdfAttachments: [] }
+              onChange({ ...campaign, forces: [...campaign.forces, force] })
+              setForceName('')
+              onOpenForce(force.id)
+            }}>
               <input data-testid="force-name" placeholder="New force name" value={forceName} onChange={(e) => setForceName(e.target.value)} />
-              <button className="btn primary" data-testid="create-force" type="submit">
-                Create Force
-              </button>
+              <button className="btn primary" data-testid="create-force" type="submit">Create Force</button>
             </form>
+            {campaign.forces.length === 0 && <p className="muted">No forces yet. Create one, then add units from the Master List dropdown on the force page.</p>}
             <table className="spec">
               <thead><tr><th>Force</th><th className="num">Units</th><th></th></tr></thead>
               <tbody>
                 {campaign.forces.map((force) => (
-                  <tr key={force.id}>
-                    <td>{force.name}</td>
+                  <tr key={force.id} onDoubleClick={() => onOpenForce(force.id)}>
+                    <td data-testid={`force-name-${force.name}`}>{force.name}</td>
                     <td className="num">{force.units.length}</td>
-                    <td><button className="btn" data-testid={`open-force-${force.name}`} onClick={() => onOpenForce(force.id)}>Open</button></td>
+                    <td>
+                      <button className="btn" data-testid={`open-force-${force.name}`} onClick={() => onOpenForce(force.id)}>Open</button>
+                      <button className="btn" data-testid={`rename-force-${force.name}`} onClick={() => onRenameForce(force)}>Rename</button>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -636,8 +724,8 @@ function CampaignScreen({
           </div>
         </div>
       )}
-      {tab === 'supplies' && <SuppliesPanel campaign={campaign} onChange={onChange} />}
-      {tab === 'locations' && <LocationsPanel campaign={campaign} onChange={onChange} onViewPdf={onViewPdf} />}
+      {tab === 'supplies' && <SuppliesPanel campaign={campaign} confirmDelete={confirmDelete} onChange={onChange} />}
+      {tab === 'locations' && <LocationsPanel campaign={campaign} confirmDelete={confirmDelete} onChange={onChange} onViewPdf={onViewPdf} onRename={onRenameLocation} />}
       {tab === 'data' && (
         <div className="panel">
           <div className="panel-h"><span>Campaign Data & Roster PDF</span></div>
@@ -647,58 +735,13 @@ function CampaignScreen({
               Append attached unit PDFs at the end of the roster
             </label>
             <div className="toolbar">
-              <button
-                className="btn primary"
-                data-testid="generate-roster"
-                onClick={() => {
-                  void generateRosterPdf(campaign, {
-                    appendUnitPdfs: append,
-                    readPdf: (storedName) => window.battletech.readPdf(storedName)
-                  }).then((bytes) => {
-                    const copy = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)
-                    return window.battletech.savePdf(`${campaign.name}-roster.pdf`, copy as ArrayBuffer)
-                  })
-                    .then((result) => {
-                      if (result?.ok) onBanner({ kind: 'ok', text: `Roster saved to ${result.path}` })
-                    })
-                }}
-              >
-                Generate Roster PDF
-              </button>
-              <button
-                className="btn"
-                data-testid="export-campaign"
-                onClick={() => {
-                  void window.battletech.exportCampaign(campaign).then((result) => {
-                    if (result?.ok) onBanner({ kind: 'ok', text: `Campaign exported to ${result.path}` })
-                  })
-                }}
-              >
-                Export Campaign
-              </button>
-              <button
-                className="btn"
-                data-testid="import-campaign"
-                onClick={() => {
-                  void window.battletech.importCampaign().then((result) => {
-                    if (result?.canceled) return
-                    if (!result?.ok) {
-                      onBanner({ kind: 'error', text: result?.error || 'Import failed.' })
-                      return
-                    }
-                    if (!result.campaign) {
-                      onBanner({ kind: 'error', text: 'Import failed: no campaign was returned.' })
-                      return
-                    }
-                    onBanner({ kind: 'ok', text: `Imported ${result.campaign.name} as a new campaign.` })
-                    window.dispatchEvent(new CustomEvent('bt-import', { detail: result.campaign }))
-                  })
-                }}
-              >
-                Import Campaign
-              </button>
+              <button className="btn primary" data-testid="generate-roster" onClick={() => {
+                void generateRosterPdf(campaign, { appendUnitPdfs: append, readPdf: (storedName) => window.battletech.readPdf(storedName) })
+                  .then((bytes) => window.battletech.savePdf(`${campaign.name}-roster.pdf`, bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer))
+                  .then((result) => { if (result?.ok) onBanner({ kind: 'ok', text: `Roster saved to ${result.path}` }) })
+              }}>Generate Roster PDF</button>
+              <ExportImportButtons campaign={campaign} onBanner={onBanner} />
             </div>
-            <p className="muted">Import always creates a new campaign and never overwrites existing data. Export files are documented JSON with embedded PDF attachments.</p>
           </div>
         </div>
       )}
@@ -707,166 +750,145 @@ function CampaignScreen({
 }
 
 function ForceScreen({
-  campaign,
-  force,
-  masterUnits,
-  onBack,
-  onChange,
-  onEdit,
-  onViewPdf,
-  onBanner
+  campaign, force, masterUnits, settings, confirmDelete, onTogglePanel, onBack, onChange, onEdit, onNickname, onViewPdf
 }: {
   campaign: Campaign
   force: Force | null
   masterUnits: MasterUnit[]
+  settings: AppSettings
+  confirmDelete: (message: string) => boolean
+  onTogglePanel: (key: string) => void
   onBack: () => void
   onChange: (campaign: Campaign) => void
   onEdit: (unit: CampaignUnit) => void
+  onNickname: (unit: CampaignUnit) => void
   onViewPdf: (att: PdfAttachment) => void
-  onBanner: (b: { kind: 'ok' | 'error'; text: string }) => void
 }) {
   const [masterId, setMasterId] = useState(masterUnits[0]?.id || '')
+  const [search, setSearch] = useState('')
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({})
+  const [menu, setMenu] = useState<{ unitId: string; x: number; y: number } | null>(null)
+  useEffect(() => {
+    const close = (event: KeyboardEvent) => { if (event.key === 'Escape') setMenu(null) }
+    const click = () => setMenu(null)
+    window.addEventListener('keydown', close)
+    window.addEventListener('click', click)
+    return () => {
+      window.removeEventListener('keydown', close)
+      window.removeEventListener('click', click)
+    }
+  }, [])
   if (!force) return <div className="banner error">Force not found.</div>
   const totals = computeForceTotals(force)
   const locations = allCampaignLocations(campaign)
-
   const replaceForce = (nextForce: Force, campaignPatch?: Campaign) => {
     const base = campaignPatch || campaign
     onChange({ ...base, forces: base.forces.map((f) => (f.id === force.id ? nextForce : f)) })
   }
+  const totalsKey = `${force.id}:totals`
+  const totalsCollapsed = Boolean(settings.collapsedPanels[totalsKey])
 
   return (
     <>
       <div className="toolbar">
         <button className="btn" onClick={onBack}>Back to Forces</button>
         <select data-testid="master-pick" value={masterId} onChange={(e) => setMasterId(e.target.value)}>
-          {masterUnits.map((u) => (
-            <option key={u.id} value={u.id}>{UNIT_TYPE_LABELS[u.type]} · {u.name}</option>
-          ))}
+          {masterUnits.map((u) => <option key={u.id} value={u.id}>{UNIT_TYPE_LABELS[u.type]} · {u.name}</option>)}
         </select>
-        <button
-          className="btn primary"
-          data-testid="add-master-to-open-force"
-          onClick={() => {
-            const master = masterUnits.find((u) => u.id === masterId)
-            if (!master) return
-            replaceForce({ ...force, units: [...force.units, copyMasterUnitToCampaign(master)] })
-          }}
-        >
-          Add Copy from Master List
-        </button>
-        <AttachButtons
-          attachments={force.pdfAttachments}
-          onChange={(pdfAttachments) => replaceForce({ ...force, pdfAttachments })}
-          onView={onViewPdf}
-        />
+        <button className="btn primary" data-testid="add-master-to-open-force" onClick={() => {
+          const master = masterUnits.find((u) => u.id === masterId)
+          if (!master) return
+          replaceForce({ ...force, units: [...force.units, copyMasterUnitToCampaign(master)] })
+        }}>Add Copy from Master List</button>
+        <input data-testid="force-unit-search" placeholder="Filter units in this force" value={search} onChange={(e) => setSearch(e.target.value)} />
+        <AttachButtons attachments={force.pdfAttachments} onChange={(pdfAttachments) => replaceForce({ ...force, pdfAttachments })} onView={onViewPdf} />
       </div>
 
       <div className="panel">
-        <div className="panel-h"><span>Force Totals · {force.name}</span></div>
-        <div className="panel-b">
-          <TotalsBlock totals={totals.grand} />
-          <div className="stat-grid" style={{ marginTop: 8 }}>
-            <Stat k="Tank Crew" v={String(totals.tankCrew)} />
-            <Stat k="Battle Armor Troopers" v={String(totals.battleArmorTroopers)} />
-            <Stat k="Infantry Troopers" v={String(totals.infantryTroopers)} />
+        <button className="panel-h collapse-h" data-testid="collapse-totals" onClick={() => onTogglePanel(totalsKey)}>
+          <span>{totalsCollapsed ? '▸' : '▾'} Force Totals · {force.name}</span>
+        </button>
+        {!totalsCollapsed && (
+          <div className="panel-b">
+            <TotalsBlock totals={totals.grand} />
+            <div className="stat-grid" style={{ marginTop: 8 }}>
+              <Stat k="Tank Crew" v={String(totals.tankCrew)} />
+              <Stat k="Battle Armor Troopers" v={String(totals.battleArmorTroopers)} />
+              <Stat k="Infantry Troopers" v={String(totals.infantryTroopers)} />
+            </div>
           </div>
-        </div>
+        )}
       </div>
 
       {UNIT_TYPES.map((type) => {
-        const units = force.units.filter((u) => u.type === type)
-        if (units.length === 0) return null
+        const units = force.units.filter((u) => u.type === type && `${unitDisplayName(u)} ${u.name} ${u.weaponry}`.toLowerCase().includes(search.toLowerCase()))
+        if (force.units.filter((u) => u.type === type).length === 0) return null
+        const key = `${force.id}:${type}`
+        const collapsed = Boolean(settings.collapsedPanels[key])
         return (
           <div className="panel" key={type}>
-            <div className="panel-h"><span>{UNIT_TYPE_LABELS[type]}</span></div>
-            <div className="panel-b" style={{ overflowX: 'auto' }}>
-              <TotalsBlock totals={totals.byType[type]} />
-              <table className="spec" data-testid={`force-table-${type}`}>
-                <thead>
-                  <tr>
-                    <th>Name</th><th className="num">Tons</th><th className="num">BV</th><th className="num">Cost</th>
-                    <th>Location</th><th>Weapons</th><th></th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {units.map((unit) => (
-                    <tr key={unit.id}>
-                      <td>{unit.name}</td>
-                      <td className="num">{unit.tonnage}</td>
-                      <td className="num">{unit.bv}</td>
-                      <td className="num">{formatNumber(unit.cost, 0)}</td>
-                      <td>
-                        <select
-                          data-testid={`location-${unit.name}`}
-                          value={unit.storageLocation || UNKNOWN_LOCATION}
-                          onChange={(e) =>
-                            replaceForce({
-                              ...force,
-                              units: force.units.map((u) => (u.id === unit.id ? { ...u, storageLocation: e.target.value } : u))
-                            })
-                          }
-                        >
-                          {locationOptionsForUnit(campaign, unit.type).map((loc) => (
-                            <option key={loc} value={loc}>{loc}</option>
-                          ))}
-                          {!locationOptionsForUnit(campaign, unit.type).includes(unit.storageLocation) && (
-                            <option value={unit.storageLocation}>{unit.storageLocation}</option>
-                          )}
-                        </select>
-                      </td>
-                      <td>{unit.weaponry}</td>
-                      <td className="actions">
-                        <button className="btn" onClick={() => onEdit(unit)}>Edit</button>
-                        <button
-                          className="btn"
-                          onClick={() => {
-                            void window.battletech.attachPdf().then((att) => {
-                              if (!att) return
-                              replaceForce({
-                                ...force,
-                                units: force.units.map((u) =>
-                                  u.id === unit.id ? { ...u, pdfAttachments: [...(u.pdfAttachments || []), att] } : u
-                                )
-                              })
-                            })
-                          }}
-                        >
-                          Attach PDF
-                        </button>
-                        {(unit.pdfAttachments || []).map((att) => (
-                          <button key={att.id} className="btn" data-testid="view-unit-pdf" onClick={() => onViewPdf(att)}>
-                            View PDF
-                          </button>
-                        ))}
-                        <button
-                          className="btn danger"
-                          onClick={() => {
-                            let nextCampaign = campaign
-                            if (unit.type === 'dropship' || unit.type === 'spaceShip') {
-                              nextCampaign = fallbackContentsForRemovedShip(campaign, unit)
-                            }
-                            const nextForce = {
-                              ...force,
-                              units: force.units.filter((u) => u.id !== unit.id)
-                            }
-                            onChange({
-                              ...nextCampaign,
-                              forces: nextCampaign.forces.map((f) => (f.id === force.id ? nextForce : f))
-                            })
-                          }}
-                        >
-                          Remove
-                        </button>
-                      </td>
+            <button className="panel-h collapse-h" data-testid={`collapse-${type}`} onClick={() => onTogglePanel(key)}>
+              <span>{collapsed ? '▸' : '▾'} {UNIT_TYPE_LABELS[type]}</span>
+            </button>
+            {!collapsed && (
+              <div className="panel-b">
+                <TotalsBlock totals={totals.byType[type]} />
+                {units.length === 0 && <p className="muted">No units of this type match the filter.</p>}
+                <table className="spec" data-testid={`force-table-${type}`}>
+                  <thead>
+                    <tr>
+                      <th>Name</th><th className="num">Tons</th><th className="num">BV</th><th className="num">Cost</th>
+                      <th>Location</th><th>Weapons</th><th className="num">Units</th><th></th><th></th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody>
+                    {units.map((unit) => (
+                      <ForceUnitRows
+                        key={unit.id}
+                        unit={unit}
+                        campaign={campaign}
+                        expanded={Boolean(expanded[unit.id])}
+                        onToggle={() => setExpanded((prev) => ({ ...prev, [unit.id]: !prev[unit.id] }))}
+                        onLocation={(storageLocation) => replaceForce({ ...force, units: force.units.map((u) => u.id === unit.id ? { ...u, storageLocation } : u) })}
+                        onCount={(numberOfUnits) => replaceForce({ ...force, units: force.units.map((u) => u.id === unit.id ? { ...u, numberOfUnits } : u) })}
+                        onMenu={(x, y) => setMenu({ unitId: unit.id, x, y })}
+                      />
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
         )
       })}
+
+      {menu && (() => {
+        const unit = force.units.find((u) => u.id === menu.unitId)
+        if (!unit) return null
+        return (
+          <div className="row-menu" data-testid="unit-row-menu" style={{ left: menu.x, top: menu.y }} onClick={(e) => e.stopPropagation()}>
+            <button onClick={() => { onEdit(unit); setMenu(null) }}>Edit</button>
+            <button data-testid="nickname-unit" onClick={() => { onNickname(unit); setMenu(null) }}>Nickname</button>
+            <button onClick={() => {
+              void window.battletech.attachPdf().then((att) => {
+                if (!att) return
+                replaceForce({ ...force, units: force.units.map((u) => u.id === unit.id ? { ...u, pdfAttachments: [...(u.pdfAttachments || []), att] } : u) })
+              })
+              setMenu(null)
+            }}>Attach PDF</button>
+            {(unit.pdfAttachments || []).map((att) => (
+              <button key={att.id} data-testid="view-unit-pdf" onClick={() => { onViewPdf(att); setMenu(null) }}>View {att.filename}</button>
+            ))}
+            <button className="danger-text" onClick={() => {
+              if (!confirmDelete(`Remove ${unitDisplayName(unit)} from this force?`)) return
+              let nextCampaign = campaign
+              if (unit.type === 'dropship' || unit.type === 'spaceShip') nextCampaign = fallbackContentsForRemovedShip(campaign, unit)
+              onChange({ ...nextCampaign, forces: nextCampaign.forces.map((f) => f.id === force.id ? { ...force, units: force.units.filter((u) => u.id !== unit.id) } : f) })
+              setMenu(null)
+            }}>Remove</button>
+          </div>
+        )
+      })()}
 
       <div className="panel">
         <div className="panel-h"><span>Campaign Supplies</span></div>
@@ -893,27 +915,83 @@ function ForceScreen({
   )
 }
 
-function SuppliesPanel({ campaign, onChange }: { campaign: Campaign; onChange: (c: Campaign) => void }) {
+function ForceUnitRows({
+  unit, campaign, expanded, onToggle, onLocation, onCount, onMenu
+}: {
+  unit: CampaignUnit
+  campaign: Campaign
+  expanded: boolean
+  onToggle: () => void
+  onLocation: (value: string) => void
+  onCount: (value: number) => void
+  onMenu: (x: number, y: number) => void
+}) {
+  return (
+    <>
+      <tr>
+        <td onDoubleClick={onToggle} data-testid={`unit-name-${unit.name}`}>{unitDisplayName(unit)}</td>
+        <td className="num">{unit.tonnage}</td>
+        <td className="num">{unit.bv}</td>
+        <td className="num">{formatNumber(unit.cost, 0)}</td>
+        <td>
+          <select data-testid={`location-${unit.name}`} value={unit.storageLocation || UNKNOWN_LOCATION} onChange={(e) => onLocation(e.target.value)}>
+            {locationOptionsForUnit(campaign, unit.type).map((loc) => <option key={loc} value={loc}>{loc}</option>)}
+            {!locationOptionsForUnit(campaign, unit.type).includes(unit.storageLocation) && <option value={unit.storageLocation}>{unit.storageLocation}</option>}
+          </select>
+        </td>
+        <td>{unit.weaponry}</td>
+        <td className="num">
+          <input className="units-input" data-testid={`units-${unit.name}`} type="number" min={1} value={unit.numberOfUnits || 1} onChange={(e) => onCount(Math.max(1, Number(e.target.value) || 1))} />
+        </td>
+        <td>
+          <button className="btn icon-btn" title={expanded ? 'Collapse unit details' : 'Expand unit details'} data-testid={`expand-${unit.name}`} onClick={onToggle}>
+            {expanded ? '▾' : '▸'}
+          </button>
+        </td>
+        <td>
+          <button className="btn icon-btn" title="Unit actions" data-testid={`menu-${unit.name}`} onClick={(e) => {
+            e.stopPropagation()
+            const rect = (e.currentTarget as HTMLButtonElement).getBoundingClientRect()
+            onMenu(Math.max(8, rect.right - 180), rect.bottom + 4)
+          }}>⋯</button>
+        </td>
+      </tr>
+      {expanded && (
+        <tr className="detail-row" data-testid={`details-${unit.name}`}>
+          <td colSpan={9}>
+            <strong>{unitExpandedTitle(unit)}</strong>
+            <div className="detail-grid">
+              <span>Model: {unit.modelName || unit.name}</span>
+              <span>Type: {UNIT_TYPE_LABELS[unit.type]}</span>
+              <span>Armor tons: {unit.armorTonnage}</span>
+              <span>Armor points: {unit.armorPointsTotal}</span>
+              <span>Ammo tons: {unit.ammoTonnage}</span>
+              <span>Ammo: {formatAmmoBreakdown(unit.ammoBreakdown || {})}</span>
+              <span>Source: {unit.sourceBook || '—'}</span>
+              <span>Introduced: {unit.introduced || '—'}</span>
+              <span>Weapons: {unit.weaponry || '—'}</span>
+            </div>
+          </td>
+        </tr>
+      )}
+    </>
+  )
+}
+
+function SuppliesPanel({ campaign, confirmDelete, onChange }: { campaign: Campaign; confirmDelete: (message: string) => boolean; onChange: (c: Campaign) => void }) {
   const [category, setCategory] = useState<SupplyCategory>('rations')
   const locations = allCampaignLocations(campaign)
-  const update = (supply: Supply) =>
-    onChange({ ...campaign, supplies: campaign.supplies.map((s) => (s.id === supply.id ? supply : s)) })
+  const update = (supply: Supply) => onChange({ ...campaign, supplies: campaign.supplies.map((s) => (s.id === supply.id ? supply : s)) })
 
   return (
-    <div className="panel">
+    <div className="panel" data-testid="supplies-page">
       <div className="panel-h"><span>Supplies / Inventory</span></div>
       <div className="panel-b">
         <div className="toolbar">
           <select data-testid="supply-category" value={category} onChange={(e) => setCategory(e.target.value as SupplyCategory)}>
             {SUPPLY_CATEGORIES.map((c) => <option key={c} value={c}>{SUPPLY_CATEGORY_LABELS[c]}</option>)}
           </select>
-          <button
-            className="btn primary"
-            data-testid="add-supply"
-            onClick={() => onChange({ ...campaign, supplies: [...campaign.supplies, createEmptySupply(category)] })}
-          >
-            Add Supply
-          </button>
+          <button className="btn primary" data-testid="add-supply" onClick={() => onChange({ ...campaign, supplies: [...campaign.supplies, createEmptySupply(category)] })}>Add Supply</button>
         </div>
         {campaign.supplies.map((supply) => (
           <div key={supply.id} className="panel" style={{ boxShadow: 'none' }}>
@@ -921,7 +999,9 @@ function SuppliesPanel({ campaign, onChange }: { campaign: Campaign; onChange: (
             <div className="panel-b">
               <div className="form-grid">
                 <label>Name<input data-testid="supply-name" value={supply.name} onChange={(e) => update({ ...supply, name: e.target.value })} /></label>
-                <label>Tonnage<input type="number" data-testid="supply-tonnage" value={supply.tonnage} onChange={(e) => update({ ...supply, tonnage: Number(e.target.value) })} /></label>
+                {supply.category !== 'extraAmmo' && (
+                  <label>Tonnage<input type="number" data-testid="supply-tonnage" value={supply.tonnage} onChange={(e) => update({ ...supply, tonnage: Number(e.target.value) })} /></label>
+                )}
                 <label>
                   Location
                   <select data-testid="supply-location" value={supply.location} onChange={(e) => update({ ...supply, location: e.target.value })}>
@@ -932,33 +1012,18 @@ function SuppliesPanel({ campaign, onChange }: { campaign: Campaign; onChange: (
                   <label>Armor Type<input value={supply.armorType || 'Standard'} onChange={(e) => update({ ...supply, armorType: e.target.value })} /></label>
                 )}
                 {supply.category === 'extraFuel' && (
-                  <label>Fuel Type<input value={supply.fuelType || 'Hydrogen Cell'} onChange={(e) => update({ ...supply, fuelType: e.target.value })} /></label>
+                  <label>Type<input data-testid="fuel-type" value={supply.fuelType || 'Hydrogen Cells'} onChange={(e) => update({ ...supply, fuelType: e.target.value })} /></label>
                 )}
               </div>
               <label className="stack" style={{ marginTop: 8 }}>
                 Description
-                <textarea value={supply.description} onChange={(e) => update({ ...supply, description: e.target.value })} />
+                <textarea data-testid={`supply-desc-${supply.category}`} value={supply.description} onChange={(e) => update({ ...supply, description: e.target.value })} />
               </label>
-              {supply.category === 'extraAmmo' && (
-                <label>
-                  Ammo breakdown (Type: tons; …)
-                  <input
-                    value={Object.entries(supply.ammoBreakdown || {}).map(([k, v]) => `${k}: ${v}`).join('; ')}
-                    onChange={(e) => {
-                      const ammoBreakdown: Record<string, number> = {}
-                      for (const part of e.target.value.split(/[;\n]/)) {
-                        const [t, n] = part.split(':')
-                        if (t?.trim() && Number.isFinite(Number(n))) ammoBreakdown[t.trim()] = Number(n)
-                      }
-                      const tonnage = Object.values(ammoBreakdown).reduce((a, b) => a + b, 0)
-                      update({ ...supply, ammoBreakdown, tonnage })
-                    }}
-                  />
-                </label>
-              )}
-              <button className="btn danger" style={{ marginTop: 8 }} onClick={() => onChange({ ...campaign, supplies: campaign.supplies.filter((s) => s.id !== supply.id) })}>
-                Remove
-              </button>
+              {supply.category === 'extraAmmo' && <AmmoFields supply={supply} onChange={update} />}
+              <button className="btn danger" style={{ marginTop: 8 }} onClick={() => {
+                if (!confirmDelete(`Remove supply ${supply.name || SUPPLY_CATEGORY_LABELS[supply.category]}?`)) return
+                onChange({ ...campaign, supplies: campaign.supplies.filter((s) => s.id !== supply.id) })
+              }}>Remove</button>
             </div>
           </div>
         ))}
@@ -967,14 +1032,48 @@ function SuppliesPanel({ campaign, onChange }: { campaign: Campaign; onChange: (
   )
 }
 
-function LocationsPanel({
-  campaign,
-  onChange,
-  onViewPdf
-}: {
+function AmmoFields({ supply, onChange }: { supply: Supply; onChange: (supply: Supply) => void }) {
+  const [customName, setCustomName] = useState('')
+  const breakdown = supply.ammoBreakdown || {}
+  const setTons = (type: string, tons: number) => {
+    const next = { ...breakdown, [type]: tons }
+    onChange({ ...supply, ammoBreakdown: next, tonnage: sumAmmoTonnage(next) })
+  }
+  return (
+    <div data-testid="ammo-fields">
+      <p className="small muted">Total tonnage: {sumAmmoTonnage(breakdown)}</p>
+      <div className="form-grid">
+        {COMMON_AMMO_TYPES.map((type) => (
+          <label key={type}>{type}
+            <input type="number" data-testid={`ammo-${type}`} value={breakdown[type] || 0} onChange={(e) => setTons(type, Number(e.target.value) || 0)} />
+          </label>
+        ))}
+        {customAmmoTypes(breakdown).map((type) => (
+          <label key={type}>{type}
+            <input type="number" value={breakdown[type] || 0} onChange={(e) => setTons(type, Number(e.target.value) || 0)} />
+          </label>
+        ))}
+      </div>
+      <form className="toolbar" onSubmit={(e) => {
+        e.preventDefault()
+        const name = customName.trim()
+        if (!name) return
+        setTons(name, breakdown[name] || 0)
+        setCustomName('')
+      }}>
+        <input data-testid="custom-ammo-name" placeholder="Custom ammo type" value={customName} onChange={(e) => setCustomName(e.target.value)} />
+        <button className="btn" type="submit">Add custom ammo type</button>
+      </form>
+    </div>
+  )
+}
+
+function LocationsPanel({ campaign, confirmDelete, onChange, onViewPdf, onRename }: {
   campaign: Campaign
+  confirmDelete: (message: string) => boolean
   onChange: (c: Campaign) => void
   onViewPdf: (att: PdfAttachment) => void
+  onRename: (location: string) => void
 }) {
   const [name, setName] = useState('')
   const locations = allCampaignLocations(campaign)
@@ -982,52 +1081,37 @@ function LocationsPanel({
     <div className="panel">
       <div className="panel-h"><span>Storage Locations Overview</span></div>
       <div className="panel-b">
-        <form
-          className="toolbar"
-          onSubmit={(e) => {
-            e.preventDefault()
-            const trimmed = name.trim()
-            if (!trimmed || trimmed === UNKNOWN_LOCATION) return
-            if (campaign.manualLocations.includes(trimmed)) return
-            onChange({ ...campaign, manualLocations: [...campaign.manualLocations, trimmed] })
-            setName('')
-          }}
-        >
+        <form className="toolbar" onSubmit={(e) => {
+          e.preventDefault()
+          const trimmed = name.trim()
+          if (!trimmed || trimmed === UNKNOWN_LOCATION || campaign.manualLocations.includes(trimmed)) return
+          onChange({ ...campaign, manualLocations: [...campaign.manualLocations, trimmed] })
+          setName('')
+        }}>
           <input data-testid="manual-location" placeholder="Manual location name" value={name} onChange={(e) => setName(e.target.value)} />
-          <button className="btn primary" data-testid="add-location" type="submit">
-            Add Location
-          </button>
+          <button className="btn primary" data-testid="add-location" type="submit">Add Location</button>
         </form>
         {locations.map((location) => {
           const units = campaign.forces.flatMap((f) => f.units.filter((u) => (u.storageLocation || UNKNOWN_LOCATION) === location).map((u) => ({ ...u, forceName: f.name })))
           const supplies = campaign.supplies.filter((s) => (s.location || UNKNOWN_LOCATION) === location)
           const atts = campaign.locationAttachments[location] || []
+          const manual = campaign.manualLocations.includes(location)
           return (
             <div className="panel" key={location} style={{ boxShadow: 'none' }} data-testid={`location-block-${location}`}>
               <div className="panel-h">
                 <span>{location}</span>
                 <span>
-                  {campaign.manualLocations.includes(location) && (
-                    <button className="btn danger" onClick={() => onChange(removeManualLocation(campaign, location))}>Remove</button>
-                  )}
+                  {manual && <button className="btn" data-testid={`rename-location-${location}`} onClick={() => onRename(location)}>Rename</button>}
+                  {manual && <button className="btn danger" onClick={() => { if (confirmDelete(`Remove location ${location}? Contents move to Unknown.`)) onChange(removeManualLocation(campaign, location)) }}>Remove</button>}
                 </span>
               </div>
               <div className="panel-b">
                 <p className="small muted">{units.length} units · {supplies.length} supplies</p>
                 <ul>
-                  {units.map((u) => <li key={u.id}>{u.name} · {u.forceName} · {UNIT_TYPE_LABELS[u.type]}</li>)}
+                  {units.map((u) => <li key={u.id}>{unitDisplayName(u)} · {u.forceName} · {UNIT_TYPE_LABELS[u.type]}</li>)}
                   {supplies.map((s) => <li key={s.id}>{s.name} · {s.tonnage} t · {SUPPLY_CATEGORY_LABELS[s.category]}</li>)}
                 </ul>
-                <AttachButtons
-                  attachments={atts}
-                  onView={onViewPdf}
-                  onChange={(pdfAttachments) =>
-                    onChange({
-                      ...campaign,
-                      locationAttachments: { ...campaign.locationAttachments, [location]: pdfAttachments }
-                    })
-                  }
-                />
+                <AttachButtons attachments={atts} onView={onViewPdf} onChange={(pdfAttachments) => onChange({ ...campaign, locationAttachments: { ...campaign.locationAttachments, [location]: pdfAttachments } })} />
               </div>
             </div>
           )
@@ -1037,7 +1121,14 @@ function LocationsPanel({
   )
 }
 
-function AboutScreen({ dataPath, version }: { dataPath: string; version: string }) {
+function AboutScreen({ dataPath, version, campaigns, onBanner }: {
+  dataPath: string
+  version: string
+  campaigns: Campaign[]
+  onBanner: (b: { kind: 'ok' | 'error'; text: string }) => void
+}) {
+  const [campaignId, setCampaignId] = useState(campaigns[0]?.id || '')
+  const campaign = campaigns.find((c) => c.id === campaignId) || null
   return (
     <div className="panel">
       <div className="panel-h"><span>Data & Updates</span></div>
@@ -1048,7 +1139,121 @@ function AboutScreen({ dataPath, version }: { dataPath: string; version: string 
         <div className="toolbar">
           <button className="btn" onClick={() => void window.battletech.openDataFolder()}>Open Data Folder</button>
         </div>
+        <div className="toolbar">
+          <select data-testid="export-campaign-pick" value={campaignId} onChange={(e) => setCampaignId(e.target.value)}>
+            {campaigns.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+          </select>
+          <ExportImportButtons campaign={campaign} onBanner={onBanner} />
+        </div>
       </div>
+    </div>
+  )
+}
+
+function ExportImportButtons({ campaign, onBanner }: { campaign: Campaign | null; onBanner: (b: { kind: 'ok' | 'error'; text: string }) => void }) {
+  return (
+    <>
+      <button className="btn" data-testid="export-campaign" disabled={!campaign} onClick={() => {
+        if (!campaign) return
+        void window.battletech.exportCampaign(campaign).then((result) => {
+          if (result?.ok) onBanner({ kind: 'ok', text: `Campaign exported to ${result.path}` })
+        })
+      }}>Export Campaign</button>
+      <button className="btn" data-testid="import-campaign" onClick={() => {
+        void window.battletech.importCampaign().then((result) => {
+          if (result?.canceled) return
+          if (!result?.ok || !result.campaign) {
+            onBanner({ kind: 'error', text: result?.error || 'Import failed.' })
+            return
+          }
+          onBanner({ kind: 'ok', text: `Imported ${result.campaign.name} as a new campaign.` })
+          window.dispatchEvent(new CustomEvent('bt-import', { detail: result.campaign }))
+        })
+      }}>Import Campaign</button>
+    </>
+  )
+}
+
+function SettingsScreen({ settings, onChange }: { settings: AppSettings; onChange: (settings: AppSettings) => void }) {
+  const set = (patch: Partial<AppSettings>) => onChange({ ...settings, ...patch })
+  return (
+    <div className="settings-page" data-testid="settings-page">
+      <section className="panel">
+        <div className="panel-h"><span>Saving</span></div>
+        <div className="panel-b settings-grid">
+          <label>Auto-save interval (minutes)
+            <input data-testid="setting-autosave" type="number" min={1} max={60} value={settings.autoSaveIntervalMinutes} onChange={(e) => set({ autoSaveIntervalMinutes: Number(e.target.value) })} />
+            <span className="help">How often unsaved changes are written automatically. The app also saves when you click Save, press Ctrl+S, or close the window. Range: 1 to 60.</span>
+          </label>
+          <label>Backups kept
+            <input data-testid="setting-backups" type="number" min={5} max={50} value={settings.backupsKept} onChange={(e) => set({ backupsKept: Number(e.target.value) })} />
+            <span className="help">How many automatic database backups to keep in the app-data folder. Range: 5 to 50.</span>
+          </label>
+        </div>
+      </section>
+      <section className="panel">
+        <div className="panel-h"><span>Navigation & Display</span></div>
+        <div className="panel-b settings-grid">
+          <label className="check"><input data-testid="setting-master-visible" type="checkbox" checked={settings.masterListVisible} onChange={(e) => set({ masterListVisible: e.target.checked })} /> Show Master Unit List
+            <span className="help">Hides the Master Unit List page and sidebar entry. Forces can still add units from the master dropdown.</span>
+          </label>
+          <label className="check"><input data-testid="setting-quote" type="checkbox" checked={settings.showLaunchQuote} onChange={(e) => set({ showLaunchQuote: e.target.checked })} /> Show launch quote
+            <span className="help">Shows the quote chosen for this launch under the page title.</span>
+          </label>
+          <label className="check"><input data-testid="setting-last-campaign" type="checkbox" checked={settings.openLastCampaignOnStart} onChange={(e) => set({ openLastCampaignOnStart: e.target.checked })} /> Open last campaign on start
+            <span className="help">Reopens the campaign you last viewed when the app starts.</span>
+          </label>
+          <label>Text size
+            <select data-testid="setting-scale" value={String(settings.uiScale)} onChange={(e) => set({ uiScale: Number(e.target.value) })}>
+              <option value="0.9">Small</option>
+              <option value="1">Normal</option>
+              <option value="1.15">Large</option>
+              <option value="1.3">Extra large</option>
+            </select>
+            <span className="help">Scales the app text and controls.</span>
+          </label>
+          <label>Default Master List sort
+            <select value={settings.defaultSort} onChange={(e) => set({ defaultSort: e.target.value as AppSettings['defaultSort'] })}>
+              <option value="name">Name</option>
+              <option value="tonnage">Tonnage</option>
+              <option value="bv">BV</option>
+              <option value="cost">Cost</option>
+              <option value="sourceBook">Source Book</option>
+              <option value="introduced">Introduced</option>
+            </select>
+            <span className="help">Initial sort used when the Master Unit List opens.</span>
+          </label>
+        </div>
+      </section>
+      <section className="panel">
+        <div className="panel-h"><span>Safety</span></div>
+        <div className="panel-b">
+          <label className="check"><input data-testid="setting-confirm-delete" type="checkbox" checked={settings.confirmBeforeDelete} onChange={(e) => set({ confirmBeforeDelete: e.target.checked })} /> Confirm before delete
+            <span className="help">Ask before deleting campaigns, units, supplies, or locations.</span>
+          </label>
+          <div className="toolbar" style={{ marginTop: 12 }}>
+            <button className="btn" data-testid="reset-settings" onClick={() => onChange({ ...DEFAULT_SETTINGS, collapsedPanels: {} })}>Reset to defaults</button>
+          </div>
+        </div>
+      </section>
+    </div>
+  )
+}
+
+function RenameDialog({ title, value, onCancel, onSave }: { title: string; value: string; onCancel: () => void; onSave: (value: string) => void }) {
+  const [text, setText] = useState(value)
+  return (
+    <div className="modal-back">
+      <form className="modal" onSubmit={(e) => { e.preventDefault(); onSave(text.trim() || value) }}>
+        <div className="panel-h"><span>{title}</span></div>
+        <div className="panel-b">
+          <input data-testid="rename-input" autoFocus value={text} onChange={(e) => setText(e.target.value)} />
+          <div className="toolbar" style={{ marginTop: 10 }}>
+            <button className="btn primary" data-testid="rename-save" type="submit">Save</button>
+            <button className="btn" type="button" onClick={onCancel}>Cancel</button>
+          </div>
+        </div>
+      </form>
     </div>
   )
 }
@@ -1069,41 +1274,14 @@ function TotalsBlock({ totals }: { totals: { count: number; tonnage: number; cos
 }
 
 function Stat({ k, v }: { k: string; v: string }) {
-  return (
-    <div className="stat">
-      <div className="k">{k}</div>
-      <div className="v">{v}</div>
-    </div>
-  )
+  return <div className="stat"><div className="k">{k}</div><div className="v">{v}</div></div>
 }
 
-function AttachButtons({
-  attachments,
-  onChange,
-  onView
-}: {
-  attachments: PdfAttachment[]
-  onChange: (atts: PdfAttachment[]) => void
-  onView?: (att: PdfAttachment) => void
-}) {
+function AttachButtons({ attachments, onChange, onView }: { attachments: PdfAttachment[]; onChange: (atts: PdfAttachment[]) => void; onView?: (att: PdfAttachment) => void }) {
   return (
     <span className="row">
-      <button
-        className="btn"
-        data-testid="attach-pdf"
-        onClick={() => {
-          void window.battletech.attachPdf().then((att) => {
-            if (att) onChange([...(attachments || []), att])
-          })
-        }}
-      >
-        Attach PDF
-      </button>
-      {(attachments || []).map((att) => (
-        <button key={att.id} className="btn" onClick={() => onView?.(att)}>
-          {att.filename}
-        </button>
-      ))}
+      <button className="btn" data-testid="attach-pdf" onClick={() => { void window.battletech.attachPdf().then((att) => { if (att) onChange([...(attachments || []), att]) }) }}>Attach PDF</button>
+      {(attachments || []).map((att) => <button key={att.id} className="btn" onClick={() => onView?.(att)}>{att.filename}</button>)}
     </span>
   )
 }

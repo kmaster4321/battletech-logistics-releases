@@ -72,7 +72,7 @@ export function createEmptySupply(category: SupplyCategory): Supply {
     location: UNKNOWN_LOCATION
   }
   if (category === 'armorPlating') supply.armorType = 'Standard'
-  if (category === 'extraFuel') supply.fuelType = 'Hydrogen Cell'
+  if (category === 'extraFuel') supply.fuelType = 'Hydrogen Cells'
   if (category === 'extraAmmo') supply.ammoBreakdown = {}
   return supply
 }

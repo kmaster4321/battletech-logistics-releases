@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { AppDatabase, Campaign, PdfAttachment } from '../shared/types'
+import type { AppDatabase, AppSettings, Campaign, PdfAttachment } from '../shared/types'
 
 const api = {
   getAppInfo: () => ipcRenderer.invoke('app:info'),
@@ -13,7 +13,15 @@ const api = {
   savePdf: (defaultName: string, bytes: ArrayBuffer) => ipcRenderer.invoke('pdf:save', defaultName, bytes),
   exportCampaign: (campaign: Campaign) => ipcRenderer.invoke('campaign:export', campaign),
   importCampaign: () => ipcRenderer.invoke('campaign:import'),
-  checkForUpdates: () => ipcRenderer.invoke('updates:check')
+  checkForUpdates: () => ipcRenderer.invoke('updates:check'),
+  loadSettings: () => ipcRenderer.invoke('settings:load'),
+  saveSettings: (settings: AppSettings) => ipcRenderer.invoke('settings:save', settings),
+  notifyCloseReady: () => ipcRenderer.invoke('data:close-ready'),
+  onFlushSave: (handler: () => void) => {
+    const listener = () => handler()
+    ipcRenderer.on('app:flush-save', listener)
+    return () => ipcRenderer.removeListener('app:flush-save', listener)
+  }
 }
 
 contextBridge.exposeInMainWorld('battletech', api)

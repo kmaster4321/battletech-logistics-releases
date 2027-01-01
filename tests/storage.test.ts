@@ -28,7 +28,7 @@ describe('migrations and atomic save', () => {
       masterUnits: [{ id: 'u1', name: 'Old', type: 'mech', tonnage: 20, cost: 1, bv: 1 }],
       campaigns: []
     })
-    expect(migrated.schemaVersion).toBe(1)
+    expect(migrated.schemaVersion).toBe(2)
     expect(migrated.masterUnits).toHaveLength(1)
   })
 
@@ -55,10 +55,11 @@ describe('migrations and atomic save', () => {
     const seeded = createSeededDatabase()
     saveDatabase(root, seeded, { skipBackup: true })
     const result = saveDatabase(root, {
-      schemaVersion: 1,
+      schemaVersion: 2,
       seeded: false,
       masterUnits: [],
-      campaigns: []
+      campaigns: [],
+      settings: { ...seeded.settings }
     })
     expect(result.ok).toBe(false)
     const loaded = loadDatabase(root)
