@@ -5,6 +5,8 @@ node_modules/
 dist/
 build/
 release/
+release-build/
+release-update-test/
 out/
 *.exe
 *.blockmap

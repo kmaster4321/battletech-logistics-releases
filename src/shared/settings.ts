@@ -10,6 +10,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   uiScale: 1,
   showLaunchQuote: true,
   openLastCampaignOnStart: false,
+  autoDownloadUpdates: true,
   collapsedPanels: {}
 }
 
@@ -58,6 +59,7 @@ export function normalizeSettings(raw: unknown): AppSettings {
     uiScale: clampUiScale(input.uiScale ?? 1),
     showLaunchQuote: input.showLaunchQuote !== false,
     openLastCampaignOnStart: Boolean(input.openLastCampaignOnStart),
+    autoDownloadUpdates: input.autoDownloadUpdates !== false,
     collapsedPanels:
       input.collapsedPanels && typeof input.collapsedPanels === 'object' ? { ...input.collapsedPanels } : {},
     lastCampaignId: typeof input.lastCampaignId === 'string' ? input.lastCampaignId : undefined,

@@ -214,6 +214,7 @@ export interface AppSettings {
   uiScale: number
   showLaunchQuote: boolean
   openLastCampaignOnStart: boolean
+  autoDownloadUpdates: boolean
   collapsedPanels: Record<string, boolean>
   lastCampaignId?: string
   lastView?: string
@@ -294,4 +295,23 @@ export interface UpdateCheckResult {
   status: 'unavailable' | 'up-to-date' | 'available' | 'error' | 'timeout'
   version?: string
   message: string
+}
+
+export interface UpdateStatus {
+  phase:
+    | 'idle'
+    | 'checking'
+    | 'available'
+    | 'downloading'
+    | 'ready'
+    | 'portable-available'
+    | 'up-to-date'
+    | 'unavailable'
+    | 'error'
+    | 'timeout'
+  version?: string
+  message: string
+  percent?: number
+  releaseNotes?: string
+  releaseUrl?: string
 }

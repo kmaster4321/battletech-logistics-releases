@@ -160,5 +160,6 @@ describe('settings persistence and autosave interval', () => {
     expect(loaded.autoSaveIntervalMinutes).toBe(7)
     expect(loaded.masterListVisible).toBe(false)
     expect(normalizeSettings({}).masterListVisible).toBe(true)
+    expect(normalizeSettings({}).autoDownloadUpdates).toBe(true)
   })
 })

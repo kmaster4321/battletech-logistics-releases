@@ -58,7 +58,8 @@ Artifacts are written to `release/`.
 - Autosave after changes (debounced)
 - Startup recovery screen if the primary data file cannot be loaded
 - Update checks time out so startup cannot hang
-- The app never needs network access except the optional update check
+- The app never needs network access except the optional update check and background update download
+- The installed app can download a newer release and install it on restart; the portable exe opens the GitHub release page instead
 
 ## Campaign export format
 

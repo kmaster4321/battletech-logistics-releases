@@ -15,7 +15,7 @@ import {
 import { filterMasterUnits, sortUnits, type SortField } from '@shared/sortFilter'
 import { DEFAULT_SETTINGS, normalizeSettings } from '@shared/settings'
 import { ensureCampaignSupplies } from '@shared/supplies'
-import { computeForceTotals, formatAmmoBreakdown, formatNumber } from '@shared/totals'
+import { computeForceTotals, formatNumber } from '@shared/totals'
 import {
   SUPPLY_CATEGORIES,
   SUPPLY_CATEGORY_LABELS,
@@ -33,9 +33,13 @@ import {
   type Supply,
   type SupplyCategory,
   type UnitType,
+  type UpdateStatus,
   type WeightClass
 } from '@shared/types'
 import { weightClassFilterLabel, weightClassesForType } from '@shared/weightClass'
+import { AddUnitsDialog } from './components/AddUnitsDialog'
+import { AmmoBreakdownView } from './components/AmmoBreakdownView'
+import { MasterUnitCombobox } from './components/MasterUnitCombobox'
 import { PdfViewer } from './components/PdfViewer'
 import { UnitEditor } from './components/UnitEditor'
 import { generateRosterPdf } from './pdf/generateRoster'
@@ -65,6 +69,9 @@ export default function App() {
   const [pdfView, setPdfView] = useState<PdfAttachment | null>(null)
   const [appInfo, setAppInfo] = useState({ version: '1.1.0', dataPath: '', launchQuote: '' })
   const [rename, setRename] = useState<{ title: string; value: string; onSave: (value: string) => void } | null>(null)
+  const [forcePick, setForcePick] = useState<MasterUnit | null>(null)
+  const [updateStatus, setUpdateStatus] = useState<UpdateStatus>({ phase: 'idle', message: '' })
+  const [updatePrompt, setUpdatePrompt] = useState<'download' | 'ready' | null>(null)
   const saveTimer = useRef<number | null>(null)
   const dbRef = useRef<AppDatabase | null>(null)
   const settingsRef = useRef(settings)
@@ -138,7 +145,13 @@ export default function App() {
         setView({ kind: 'campaigns' })
       }
       void window.battletech.checkForUpdates().then((update) => {
-        if (update.status === 'available') setBanner({ kind: 'ok', text: update.message })
+        setUpdateStatus(update)
+        if (update.phase === 'available') setUpdatePrompt('download')
+        if (update.phase === 'ready') setUpdatePrompt('ready')
+        if (update.phase === 'timeout' || update.phase === 'error' || update.phase === 'unavailable') {
+          setBanner({ kind: 'error', text: update.message })
+        }
+        if (update.phase === 'portable-available') setBanner({ kind: 'ok', text: update.message })
       })
     })()
   }, [])
@@ -171,9 +184,15 @@ export default function App() {
     const stop = window.battletech.onFlushSave(() => {
       void saveNow().then(() => window.battletech.notifyCloseReady())
     })
+    const stopUpdates = window.battletech.onUpdateStatus((status) => {
+      setUpdateStatus(status)
+      if (status.phase === 'available') setUpdatePrompt('download')
+      if (status.phase === 'ready') setUpdatePrompt('ready')
+    })
     return () => {
       window.removeEventListener('keydown', onKey)
       stop()
+      stopUpdates()
     }
   }, [])
 
@@ -287,7 +306,12 @@ export default function App() {
             data-testid="check-updates"
             onClick={() => {
               void window.battletech.checkForUpdates().then((result) => {
-                setBanner({ kind: result.status === 'error' || result.status === 'timeout' ? 'error' : 'ok', text: result.message })
+                setUpdateStatus(result)
+                if (result.phase === 'available') setUpdatePrompt('download')
+                if (result.phase === 'ready') setUpdatePrompt('ready')
+                if (result.phase === 'up-to-date' || result.phase === 'unavailable' || result.phase === 'error' || result.phase === 'timeout' || result.phase === 'portable-available') {
+                  setBanner({ kind: result.phase === 'error' || result.phase === 'timeout' ? 'error' : 'ok', text: result.message })
+                }
               })
             }}
           >
@@ -311,7 +335,22 @@ export default function App() {
         {banner && (
           <div className={`banner ${banner.kind} top-banner`}>
             <span>{banner.text}</span>
+            {updateStatus.phase === 'portable-available' && (
+              <button className="btn" data-testid="open-release-page" onClick={() => void window.battletech.openReleasePage()}>Open GitHub release</button>
+            )}
             <button className="btn" onClick={() => setBanner(null)}>Dismiss</button>
+          </div>
+        )}
+        {updateStatus.phase === 'downloading' && (
+          <div className="update-progress top-banner" data-testid="update-progress">
+            <span>{updateStatus.message} {updateStatus.percent ?? 0}%</span>
+            <div className="update-bar"><div style={{ width: `${updateStatus.percent ?? 0}%` }} /></div>
+          </div>
+        )}
+        {updateStatus.phase === 'ready' && updatePrompt !== 'ready' && (
+          <div className="banner ok top-banner">
+            <span>Version {updateStatus.version} is ready to install. It will install when you quit.</span>
+            <button className="btn primary" data-testid="restart-now-banner" onClick={() => void window.battletech.installUpdate()}>Restart now</button>
           </div>
         )}
         <div className="content">
@@ -322,7 +361,14 @@ export default function App() {
               confirmDelete={confirmDelete}
               onChange={persist}
               onEdit={(unit) => setEditor({ scope: 'master', unit })}
-              onAddToForce={(unit) => addMasterToForce(db, unit, persist, setView, setBanner)}
+              onAddToForce={(unit) => {
+                const forces = db.campaigns.flatMap((campaign) => campaign.forces.map((force) => ({ campaign, force })))
+                if (forces.length > 1) {
+                  setForcePick(unit)
+                  return
+                }
+                addMasterToForce(db, unit, persist, setView, setBanner)
+              }}
             />
           )}
           {view.kind === 'campaigns' && (
@@ -464,6 +510,64 @@ export default function App() {
         </div>
       )}
 
+      {forcePick && (
+        <div className="modal-back">
+          <div className="modal" data-testid="choose-force-dialog">
+            <div className="panel-h"><span>Add {forcePick.name} to a force</span></div>
+            <div className="panel-b">
+              {db.campaigns.flatMap((campaign) => campaign.forces.map((force) => (
+                <button
+                  key={force.id}
+                  className="btn"
+                  style={{ display: 'block', marginBottom: 6 }}
+                  onClick={() => {
+                    const copy = copyMasterUnitToCampaign(forcePick)
+                    persist({
+                      ...db,
+                      campaigns: db.campaigns.map((item) => {
+                        if (item.id !== campaign.id) return item
+                        return {
+                          ...item,
+                          forces: item.forces.map((entry) => entry.id === force.id ? { ...entry, units: [...entry.units, copy] } : entry)
+                        }
+                      })
+                    })
+                    setForcePick(null)
+                    setView({ kind: 'force', campaignId: campaign.id, forceId: force.id })
+                  }}
+                >
+                  {campaign.name} · {force.name}
+                </button>
+              )))}
+              <button className="btn" onClick={() => setForcePick(null)}>Cancel</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {updatePrompt && updateStatus.version && (
+        <div className="modal-back">
+          <div className="modal" data-testid="update-prompt">
+            <div className="panel-h"><span>{updatePrompt === 'ready' ? `Version ${updateStatus.version} is ready to install.` : `Version ${updateStatus.version} is available.`}</span></div>
+            <div className="panel-b">
+              {updateStatus.releaseNotes && <pre className="release-notes" data-testid="release-notes">{updateStatus.releaseNotes}</pre>}
+              <div className="toolbar">
+                {updatePrompt === 'download' && (
+                  <button className="btn primary" data-testid="download-update" onClick={() => {
+                    setUpdatePrompt(null)
+                    void window.battletech.downloadUpdate()
+                  }}>Download</button>
+                )}
+                {updatePrompt === 'ready' && (
+                  <button className="btn primary" data-testid="restart-now" onClick={() => void window.battletech.installUpdate()}>Restart now</button>
+                )}
+                <button className="btn" data-testid="update-later" onClick={() => setUpdatePrompt(null)}>Later</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {rename && (
         <RenameDialog
           title={rename.title}
@@ -548,7 +652,7 @@ function MasterList({
               <option value="all">All types</option>
               {UNIT_TYPES.map((t) => <option key={t} value={t}>{UNIT_TYPE_LABELS[t]}</option>)}
             </select>
-            <input className="search-input" data-testid="filter-search" placeholder="Search name, book, weapons" value={search} onChange={(e) => setSearch(e.target.value)} />
+            <input className="search-input" data-testid="filter-search" placeholder="Search name, type, book, weapons" value={search} onChange={(e) => setSearch(e.target.value)} />
             {weightOptions.length > 0 && (
               <select data-testid="filter-weight" value={weight} onChange={(e) => setWeight(e.target.value as WeightClass | 'All')}>
                 <option value="All">All weight classes</option>
@@ -764,8 +868,8 @@ function ForceScreen({
   onNickname: (unit: CampaignUnit) => void
   onViewPdf: (att: PdfAttachment) => void
 }) {
-  const [masterId, setMasterId] = useState(masterUnits[0]?.id || '')
   const [search, setSearch] = useState('')
+  const [pickerOpen, setPickerOpen] = useState(false)
   const [expanded, setExpanded] = useState<Record<string, boolean>>({})
   const [menu, setMenu] = useState<{ unitId: string; x: number; y: number } | null>(null)
   useEffect(() => {
@@ -792,14 +896,8 @@ function ForceScreen({
     <>
       <div className="toolbar">
         <button className="btn" onClick={onBack}>Back to Forces</button>
-        <select data-testid="master-pick" value={masterId} onChange={(e) => setMasterId(e.target.value)}>
-          {masterUnits.map((u) => <option key={u.id} value={u.id}>{UNIT_TYPE_LABELS[u.type]} · {u.name}</option>)}
-        </select>
-        <button className="btn primary" data-testid="add-master-to-open-force" onClick={() => {
-          const master = masterUnits.find((u) => u.id === masterId)
-          if (!master) return
-          replaceForce({ ...force, units: [...force.units, copyMasterUnitToCampaign(master)] })
-        }}>Add Copy from Master List</button>
+        <MasterUnitCombobox units={masterUnits} onAdd={(master) => replaceForce({ ...force, units: [...force.units, copyMasterUnitToCampaign(master)] })} />
+        <button className="btn primary" data-testid="open-add-units" onClick={() => setPickerOpen(true)}>Add Units</button>
         <input data-testid="force-unit-search" placeholder="Filter units in this force" value={search} onChange={(e) => setSearch(e.target.value)} />
         <AttachButtons attachments={force.pdfAttachments} onChange={(pdfAttachments) => replaceForce({ ...force, pdfAttachments })} onView={onViewPdf} />
       </div>
@@ -894,6 +992,18 @@ function ForceScreen({
         )
       })()}
 
+      {pickerOpen && (
+        <AddUnitsDialog
+          units={masterUnits}
+          onCancel={() => setPickerOpen(false)}
+          onAdd={(selected, quantity) => {
+            const copies = selected.flatMap((master) => Array.from({ length: quantity }, () => copyMasterUnitToCampaign(master)))
+            replaceForce({ ...force, units: [...force.units, ...copies] })
+            setPickerOpen(false)
+          }}
+        />
+      )}
+
       <div className="panel">
         <div className="panel-h"><span>Campaign Supplies</span></div>
         <div className="panel-b">
@@ -907,7 +1017,11 @@ function ForceScreen({
                   <td>{s.name}</td>
                   <td className="num">{s.tonnage}</td>
                   <td>{s.location}</td>
-                  <td>{s.description}</td>
+                  <td>
+                    {s.category === 'extraAmmo'
+                      ? <AmmoBreakdownView breakdown={s.ammoBreakdown} testId={`force-supply-ammo-${s.id}`} />
+                      : s.description}
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -970,7 +1084,7 @@ function ForceUnitRows({
               <span>Armor tons: {unit.armorTonnage}</span>
               <span>Armor points: {unit.armorPointsTotal}</span>
               <span>Ammo tons: {unit.ammoTonnage}</span>
-              <span>Ammo: {formatAmmoBreakdown(unit.ammoBreakdown || {})}</span>
+              <span className="ammo-span">Ammo<AmmoBreakdownView breakdown={unit.ammoBreakdown} testId={`unit-ammo-${unit.name}`} /></span>
               <span>Source: {unit.sourceBook || '—'}</span>
               <span>Introduced: {unit.introduced || '—'}</span>
               <span>Weapons: {unit.weaponry || '—'}</span>
@@ -1023,7 +1137,12 @@ function SuppliesPanel({ campaign, confirmDelete, onChange }: { campaign: Campai
                 Description
                 <textarea data-testid={`supply-desc-${supply.category}`} value={supply.description} onChange={(e) => update({ ...supply, description: e.target.value })} />
               </label>
-              {supply.category === 'extraAmmo' && <AmmoFields supply={supply} onChange={update} />}
+              {supply.category === 'extraAmmo' && (
+                <>
+                  <AmmoBreakdownView breakdown={supply.ammoBreakdown} testId="supply-ammo-summary" />
+                  <AmmoFields supply={supply} onChange={update} />
+                </>
+              )}
               <button className="btn danger" style={{ marginTop: 8 }} onClick={() => {
                 if (!confirmDelete(`Remove supply ${supply.name || SUPPLY_CATEGORY_LABELS[supply.category]}?`)) return
                 onChange({ ...campaign, supplies: campaign.supplies.filter((s) => s.id !== supply.id) })
@@ -1045,7 +1164,6 @@ function AmmoFields({ supply, onChange }: { supply: Supply; onChange: (supply: S
   }
   return (
     <div data-testid="ammo-fields">
-      <p className="small muted">Total tonnage: {sumAmmoTonnage(breakdown)}</p>
       <div className="form-grid">
         {COMMON_AMMO_TYPES.map((type) => (
           <label key={type}>{type}
@@ -1199,7 +1317,7 @@ function SettingsScreen({ settings, onChange }: { settings: AppSettings; onChang
         <div className="panel-h"><span>Navigation & Display</span></div>
         <div className="panel-b settings-grid">
           <label className="check"><input data-testid="setting-master-visible" type="checkbox" checked={settings.masterListVisible} onChange={(e) => set({ masterListVisible: e.target.checked })} /> Show Master Unit List
-            <span className="help">Hides the Master Unit List page and sidebar entry. Forces can still add units from the master dropdown.</span>
+            <span className="help">Hides the Master Unit List page and sidebar entry. Forces can still add units with search and Add Units.</span>
           </label>
           <label className="check"><input data-testid="setting-quote" type="checkbox" checked={settings.showLaunchQuote} onChange={(e) => set({ showLaunchQuote: e.target.checked })} /> Show launch quote
             <span className="help">Shows the quote chosen for this launch under the page title.</span>
@@ -1234,6 +1352,9 @@ function SettingsScreen({ settings, onChange }: { settings: AppSettings; onChang
         <div className="panel-b">
           <label className="check"><input data-testid="setting-confirm-delete" type="checkbox" checked={settings.confirmBeforeDelete} onChange={(e) => set({ confirmBeforeDelete: e.target.checked })} /> Confirm before delete
             <span className="help">Ask before deleting campaigns, units, supplies, or locations.</span>
+          </label>
+          <label className="check"><input data-testid="setting-auto-download" type="checkbox" checked={settings.autoDownloadUpdates} onChange={(e) => set({ autoDownloadUpdates: e.target.checked })} /> Automatically download updates
+            <span className="help">When on, the installed app downloads a newer version in the background. When off, it asks before downloading. The portable app cannot install updates itself.</span>
           </label>
           <div className="toolbar" style={{ marginTop: 12 }}>
             <button className="btn" data-testid="reset-settings" onClick={() => onChange({ ...DEFAULT_SETTINGS, collapsedPanels: {} })}>Reset to defaults</button>
@@ -1272,7 +1393,10 @@ function TotalsBlock({ totals }: { totals: { count: number; tonnage: number; cos
       <Stat k="Armor Tonnage" v={formatNumber(totals.armorTonnage)} />
       <Stat k="Armor Points" v={formatNumber(totals.armorPointsTotal, 0)} />
       <Stat k="Ammo Tonnage" v={formatNumber(totals.ammoTonnage)} />
-      <Stat k="Ammo by Type" v={formatAmmoBreakdown(totals.ammoBreakdown)} />
+      <div className="stat ammo-stat">
+        <div className="k">Ammo by Type</div>
+        <AmmoBreakdownView breakdown={totals.ammoBreakdown} testId="ammo-by-type" />
+      </div>
     </div>
   )
 }

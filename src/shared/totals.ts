@@ -59,13 +59,21 @@ export function computeForceTotals(force: Force): ForceTotals {
   return { byType, grand, tankCrew, battleArmorTroopers, infantryTroopers }
 }
 
+export function ammoBreakdownRows(breakdown: AmmoBreakdown | undefined): Array<{ type: string; tons: number }> {
+  return Object.entries(breakdown || {})
+    .filter(([, tons]) => Number(tons))
+    .map(([type, tons]) => ({ type, tons: Number(tons) || 0 }))
+    .sort((a, b) => a.type.localeCompare(b.type, undefined, { numeric: true, sensitivity: 'base' }))
+}
+
+export function ammoBreakdownTotal(breakdown: AmmoBreakdown | undefined): number {
+  return ammoBreakdownRows(breakdown).reduce((sum, row) => sum + row.tons, 0)
+}
+
 export function formatAmmoBreakdown(breakdown: AmmoBreakdown): string {
-  const entries = Object.entries(breakdown).filter(([, v]) => v)
+  const entries = ammoBreakdownRows(breakdown)
   if (entries.length === 0) return '—'
-  return entries
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([type, tons]) => `${type}: ${roundTons(tons)} t`)
-    .join('; ')
+  return entries.map((row) => `${row.type}: ${roundTons(row.tons)} t`).join('; ')
 }
 
 export function roundTons(value: number): string {

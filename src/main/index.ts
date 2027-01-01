@@ -1,7 +1,4 @@
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
-import electronUpdater from 'electron-updater'
-
-const { autoUpdater } = electronUpdater
 import fs from 'fs'
 import path from 'path'
 import { createId } from '../shared/ids'
@@ -29,11 +26,17 @@ import {
   type AppDatabase,
   type Campaign,
   type CampaignExportFile,
-  type PdfAttachment,
-  type UpdateCheckResult
+  type PdfAttachment
 } from '../shared/types'
+import {
+  checkForUpdates,
+  getUpdateStatus,
+  installDownloadedUpdate,
+  notifyFlushDone,
+  openReleasePage,
+  startUpdateDownload
+} from './updates'
 
-const UPDATE_TIMEOUT_MS = 8000
 const LAUNCH_QUOTE = pickLaunchQuote()
 let allowClose = false
 
@@ -103,78 +106,6 @@ function createWindow(): BrowserWindow {
   return win
 }
 
-function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(`${label} timed out after ${ms}ms`)), ms)
-    promise.then(
-      (value) => {
-        clearTimeout(timer)
-        resolve(value)
-      },
-      (error) => {
-        clearTimeout(timer)
-        reject(error)
-      }
-    )
-  })
-}
-
-function isNewerVersion(latest: string, current: string): boolean {
-  const parse = (value: string) => value.split('.').map((part) => Number(part) || 0)
-  const a = parse(latest)
-  const b = parse(current)
-  const len = Math.max(a.length, b.length)
-  for (let i = 0; i < len; i++) {
-    const left = a[i] || 0
-    const right = b[i] || 0
-    if (left > right) return true
-    if (left < right) return false
-  }
-  return false
-}
-
-async function checkForUpdates(): Promise<UpdateCheckResult> {
-  if (!app.isPackaged) {
-    return {
-      status: 'unavailable',
-      message: 'Update checks run in the installed or portable packaged app.'
-    }
-  }
-  const updateConfig = path.join(process.resourcesPath, 'app-update.yml')
-  if (!fs.existsSync(updateConfig)) {
-    return {
-      status: 'unavailable',
-      message: 'This build has no update feed. Install a published release to check GitHub for updates.'
-    }
-  }
-  try {
-    autoUpdater.autoDownload = false
-    autoUpdater.autoInstallOnAppQuit = false
-    const result = await withTimeout(autoUpdater.checkForUpdates(), UPDATE_TIMEOUT_MS, 'Update check')
-    const latest = result?.updateInfo?.version
-    if (latest && isNewerVersion(latest, app.getVersion())) {
-      return {
-        status: 'available',
-        version: latest,
-        message: `Version ${latest} is available. Download it from GitHub Releases.`
-      }
-    }
-    return { status: 'up-to-date', message: 'You are running the latest published version.' }
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error)
-    if (message.toLowerCase().includes('timed out')) {
-      return { status: 'timeout', message: 'The update check timed out. The app will continue offline.' }
-    }
-    if (/404|ENOTFOUND|net::|GitHub/i.test(message)) {
-      return {
-        status: 'unavailable',
-        message: 'No published release was found, or the update server could not be reached. The app will continue offline.'
-      }
-    }
-    return { status: 'error', message: `Update check failed: ${message}` }
-  }
-}
-
 function collectCampaignAttachments(campaign: Campaign): PdfAttachment[] {
   const all: PdfAttachment[] = []
   for (const force of campaign.forces) {
@@ -226,6 +157,7 @@ function registerIpc(): void {
     return { ok: true }
   })
   ipcMain.handle('data:close-ready', () => {
+    if (notifyFlushDone()) return
     allowClose = true
     const win = BrowserWindow.getAllWindows()[0]
     if (win && !win.isDestroyed()) win.close()
@@ -329,6 +261,12 @@ function registerIpc(): void {
   })
 
   ipcMain.handle('updates:check', () => checkForUpdates())
+  ipcMain.handle('updates:status', () => getUpdateStatus())
+  ipcMain.handle('updates:download', () => startUpdateDownload())
+  ipcMain.handle('updates:install', () => installDownloadedUpdate(() => {
+    allowClose = true
+  }))
+  ipcMain.handle('updates:open-release', () => openReleasePage())
 }
 
 app.whenReady().then(() => {

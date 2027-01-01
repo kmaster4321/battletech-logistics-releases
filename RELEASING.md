@@ -51,3 +51,7 @@ The Windows installer and portable executable are **unsigned**. Windows SmartScr
 ## Update checks
 
 The packaged app checks GitHub Releases of this same public repository at startup and when the user clicks **Check for updates**. The check uses `electron-updater` and does not require a token because the repository is public. If the check fails or times out, the app continues offline.
+
+The NSIS install can download a newer release in the background and install it with **Restart now**, or automatically on the next quit. **Automatically download updates** is on by default in Settings. The portable exe cannot replace itself; it shows the new version and a button that opens the GitHub release page.
+
+The Windows builds are unsigned. Do not set `publisherName` or force update signature verification, or unsigned updates will fail. `electron-updater` skips signature checks when `publisherName` is absent.
