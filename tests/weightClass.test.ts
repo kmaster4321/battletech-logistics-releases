@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { getWeightClass, matchesWeightClass } from '../src/shared/weightClass'
+import { filterMasterUnits } from '../src/shared/sortFilter'
+import { createSampleMasterUnits } from '../src/shared/sampleData'
+import { getWeightClass, matchesWeightClass, weightClassFilterLabel } from '../src/shared/weightClass'
 
 describe('weight-class filters', () => {
   it('classifies mechs by the specified bands', () => {
@@ -14,14 +16,30 @@ describe('weight-class filters', () => {
     expect(getWeightClass('mech', 37)).toBe('Other')
   })
 
-  it('treats a 75-ton fighter as Medium and heavier fighters as Heavy', () => {
+  it('classifies fighters by Light (<=45), Medium (50-70), and Heavy (>=75)', () => {
     expect(getWeightClass('fighter', 45)).toBe('Light')
     expect(getWeightClass('fighter', 50)).toBe('Medium')
-    expect(getWeightClass('fighter', 75)).toBe('Medium')
-    expect(getWeightClass('fighter', 75.5)).toBe('Heavy')
+    expect(getWeightClass('fighter', 70)).toBe('Medium')
+    expect(getWeightClass('fighter', 71)).toBe('Other')
+    expect(getWeightClass('fighter', 74)).toBe('Other')
+    expect(getWeightClass('fighter', 75)).toBe('Heavy')
     expect(getWeightClass('fighter', 90)).toBe('Heavy')
-    expect(matchesWeightClass('fighter', 75, 'Heavy')).toBe(false)
-    expect(matchesWeightClass('fighter', 75, 'Medium')).toBe(true)
+    expect(getWeightClass('fighter', 47)).toBe('Other')
+    expect(matchesWeightClass('fighter', 70, 'Medium')).toBe(true)
+    expect(matchesWeightClass('fighter', 75, 'Medium')).toBe(false)
+    expect(matchesWeightClass('fighter', 75, 'Heavy')).toBe(true)
+    expect(weightClassFilterLabel('fighter', 'Light')).toBe('Light (<=45)')
+    expect(weightClassFilterLabel('fighter', 'Medium')).toBe('Medium (50-70)')
+    expect(weightClassFilterLabel('fighter', 'Heavy')).toBe('Heavy (>=75)')
+  })
+
+  it('filters master-list fighters with the new Medium and Heavy boundaries', () => {
+    const fighters = createSampleMasterUnits().filter((unit) => unit.type === 'fighter')
+    const medium = filterMasterUnits(fighters, { type: 'fighter', weightClass: 'Medium' })
+    const heavy = filterMasterUnits(fighters, { type: 'fighter', weightClass: 'Heavy' })
+    expect(medium.map((unit) => unit.tonnage)).toEqual([])
+    expect(heavy.map((unit) => unit.name)).toEqual(['Sample Medium Fighter'])
+    expect(heavy[0].tonnage).toBe(75)
   })
 
   it('classifies tanks by the specified bands', () => {

@@ -30,7 +30,7 @@ import {
   type UnitType,
   type WeightClass
 } from '@shared/types'
-import { weightClassesForType } from '@shared/weightClass'
+import { weightClassFilterLabel, weightClassesForType } from '@shared/weightClass'
 import { PdfViewer } from './components/PdfViewer'
 import { UnitEditor } from './components/UnitEditor'
 import { generateRosterPdf } from './pdf/generateRoster'
@@ -434,7 +434,7 @@ function MasterList({
               <select data-testid="filter-weight" value={weight} onChange={(e) => setWeight(e.target.value as WeightClass | 'All')}>
                 <option value="All">All weight classes</option>
                 {weightOptions.map((w) => (
-                  <option key={w} value={w}>{w}</option>
+                  <option key={w} value={w}>{type === 'all' ? w : weightClassFilterLabel(type, w)}</option>
                 ))}
               </select>
             )}
