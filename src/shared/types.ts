@@ -1,5 +1,5 @@
 export const SCHEMA_VERSION = 2
-export const APP_VERSION = '1.1.0'
+export const APP_VERSION = '1.2.0'
 export const APP_DATA_FOLDER = 'BattletechLogistics'
 export const UNKNOWN_LOCATION = 'Unknown'
 export const CAMPAIGN_EXPORT_FORMAT = 'battletech-logistics-campaign'
