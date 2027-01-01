@@ -1,0 +1,42 @@
+{
+  "name": "battletech-logistics",
+  "version": "1.0.0",
+  "description": "Offline Windows desktop app for Battletech tabletop fleet logistics",
+  "main": "./out/main/index.js",
+  "author": "Battletech Logistics",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "electron-vite dev",
+    "build": "electron-vite build",
+    "preview": "electron-vite preview",
+    "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "pack": "npm run build && electron-builder --win nsis portable --publish never",
+    "dist": "npm run pack"
+  },
+  "dependencies": {
+    "electron-updater": "6.8.11",
+    "pdf-lib": "1.17.1",
+    "pdfjs-dist": "6.5.438",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@fontsource/barlow-condensed": "6.0.2",
+    "@fontsource/share-tech-mono": "6.0.0",
+    "@fontsource/source-sans-3": "6.0.2",
+    "@types/node": "22.19.1",
+    "@types/react": "19.2.7",
+    "@types/react-dom": "19.2.3",
+    "@vitejs/plugin-react": "6.4.0",
+    "electron": "45.8.3",
+    "electron-builder": "26.18.0",
+    "electron-vite": "6.0.0",
+    "typescript": "5.9.3",
+    "vite": "8.4.6",
+    "vitest": "5.1.2"
+  }
+}
