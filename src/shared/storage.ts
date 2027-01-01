@@ -1,6 +1,8 @@
 import fs from 'fs'
 import path from 'path'
-import { migrateDatabase, looksLikeRealData } from './migrations'
+import { migrateDatabase, looksLikeRealData, needsMigration } from './migrations'
+import { DEFAULT_SETTINGS, normalizeSettings } from './settings'
+import type { AppSettings } from './types'
 import { createEmptyDatabase, createSeededDatabase, isDatabaseEmpty } from './sampleData'
 import { assertSafeToSave } from './validation'
 import type { AppDatabase, BackupInfo, LoadResult, SaveResult } from './types'
@@ -8,7 +10,8 @@ import type { AppDatabase, BackupInfo, LoadResult, SaveResult } from './types'
 const DATA_FILE = 'database.json'
 const BACKUP_DIR = 'backups'
 const ATTACH_DIR = 'attachments'
-const MAX_BACKUPS = 25
+const SETTINGS_FILE = 'settings.json'
+const WINDOW_FILE = 'window.json'
 
 export interface StoragePaths {
   root: string
@@ -91,9 +94,9 @@ export function listBackups(paths: StoragePaths): BackupInfo[] {
     .sort((a, b) => b.savedAt.localeCompare(a.savedAt))
 }
 
-function pruneBackups(paths: StoragePaths): void {
+function pruneBackups(paths: StoragePaths, keep = DEFAULT_SETTINGS.backupsKept): void {
   const backups = listBackups(paths)
-  for (const extra of backups.slice(MAX_BACKUPS)) {
+  for (const extra of backups.slice(keep)) {
     try {
       fs.unlinkSync(extra.path)
     } catch {
@@ -102,11 +105,41 @@ function pruneBackups(paths: StoragePaths): void {
   }
 }
 
-function writeBackup(paths: StoragePaths, contents: string): void {
+function writeBackup(paths: StoragePaths, contents: string, keep?: number): void {
   const stamp = new Date().toISOString().replace(/[:.]/g, '-')
   const backupPath = path.join(paths.backupDir, `database-${stamp}.json`)
   atomicWriteFile(backupPath, contents)
-  pruneBackups(paths)
+  pruneBackups(paths, keep)
+}
+
+export function loadSettings(root: string): AppSettings {
+  const file = path.join(root, SETTINGS_FILE)
+  if (!fs.existsSync(file)) return { ...DEFAULT_SETTINGS, collapsedPanels: {} }
+  try {
+    return normalizeSettings(readJsonFile(file))
+  } catch {
+    return { ...DEFAULT_SETTINGS, collapsedPanels: {} }
+  }
+}
+
+export function saveSettings(root: string, settings: AppSettings): void {
+  ensureStorageDirs(resolveStoragePaths(root))
+  atomicWriteFile(path.join(root, SETTINGS_FILE), JSON.stringify(normalizeSettings(settings), null, 2))
+}
+
+export function loadWindowBounds(root: string): unknown {
+  const file = path.join(root, WINDOW_FILE)
+  if (!fs.existsSync(file)) return null
+  try {
+    return readJsonFile(file)
+  } catch {
+    return null
+  }
+}
+
+export function saveWindowBounds(root: string, bounds: unknown): void {
+  ensureStorageDirs(resolveStoragePaths(root))
+  atomicWriteFile(path.join(root, WINDOW_FILE), JSON.stringify(bounds, null, 2))
 }
 
 export function loadDatabase(root: string): LoadResult {
@@ -139,7 +172,19 @@ export function loadDatabase(root: string): LoadResult {
   }
 
   try {
-    const data = tryParse(paths.dataFile)
+    const raw = readJsonFile(paths.dataFile)
+    if (needsMigration(raw)) {
+      writeBackup(paths, JSON.stringify(raw, null, 2), loadSettings(root).backupsKept)
+    }
+    const data = migrateDatabase(raw)
+    const settingsPath = path.join(root, 'settings.json')
+    if (fs.existsSync(settingsPath)) {
+      data.settings = loadSettings(root)
+    }
+    if (needsMigration(raw)) {
+      atomicWriteFile(paths.dataFile, JSON.stringify(data, null, 2))
+      saveSettings(root, data.settings)
+    }
     if (!data.seeded && isDatabaseEmpty(data)) {
       const seeded = createSeededDatabase()
       saveDatabase(root, seeded, { allowEmptyOverwrite: true })
@@ -174,7 +219,7 @@ export function saveDatabase(
           assertSafeToSave(migrated, previous)
         }
         if (!options.skipBackup && looksLikeRealData(previous)) {
-          writeBackup(paths, JSON.stringify(previous, null, 2))
+          writeBackup(paths, JSON.stringify(previous, null, 2), migrated.settings?.backupsKept)
         }
       } catch (error) {
         if (error instanceof Error && error.name === 'ValidationError') {
@@ -192,6 +237,7 @@ export function saveDatabase(
     }
 
     atomicWriteFile(paths.dataFile, JSON.stringify(migrated, null, 2))
+    saveSettings(root, migrated.settings)
     return { ok: true }
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : String(error) }

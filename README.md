@@ -2,7 +2,7 @@
 
 Offline Windows desktop app for managing Battletech tabletop fleet logistics: a Master Unit List, campaigns, forces, supplies, storage locations, and PDF rosters.
 
-Version **1.0.0**.
+Version **1.1.0**.
 
 This repository is public and holds both the source code and (when the owner publishes them) the Windows update releases.
 
@@ -19,7 +19,7 @@ Sample units are seeded only on first run into an empty database.
 
 ## Install (Windows)
 
-1. Download `BattletechLogistics-Setup-1.0.0.exe` (installer) or `BattletechLogistics-Portable-1.0.0.exe` (portable) from the GitHub Releases page of this repository, once a release has been published.
+1. Download `BattletechLogistics-Setup-1.1.0.exe` (installer) or `BattletechLogistics-Portable-1.1.0.exe` (portable) from the GitHub Releases page of this repository, once a release has been published.
 2. The installer creates Start menu and desktop shortcuts. No developer tools are required.
 3. The build is **unsigned**. Windows SmartScreen will warn on first install; choose More info → Run anyway if you trust the publisher.
 
@@ -58,7 +58,8 @@ Artifacts are written to `release/`.
 - Autosave after changes (debounced)
 - Startup recovery screen if the primary data file cannot be loaded
 - Update checks time out so startup cannot hang
-- The app never needs network access except the optional update check
+- The app never needs network access except the optional update check and background update download
+- The installed app can download a newer release and install it on restart; the portable exe opens the GitHub release page instead
 
 ## Campaign export format
 

@@ -14,12 +14,17 @@ export function campaignShips(campaign: Campaign): CampaignUnit[] {
   return ships
 }
 
+export function shipDisplayName(unit: CampaignUnit): string {
+  return (unit.nickname || '').trim() || unit.name
+}
+
 export function shipLocationLabel(unit: CampaignUnit, ships: CampaignUnit[]): string {
-  const sameName = ships.filter((s) => s.name === unit.name)
+  const label = shipDisplayName(unit)
+  const sameName = ships.filter((s) => shipDisplayName(s) === label)
   if (sameName.length > 1) {
-    return `${unit.name} [${unit.id.slice(-4)}]`
+    return `${label} [${unit.id.slice(-4)}]`
   }
-  return unit.name || `Unnamed ${unit.type === 'dropship' ? 'Dropship' : 'Space Ship'}`
+  return label || `Unnamed ${unit.type === 'dropship' ? 'Dropship' : 'Space Ship'}`
 }
 
 export function locationOptionsForUnit(campaign: Campaign, unitType: UnitType): string[] {
@@ -60,8 +65,10 @@ export function fallbackContentsForRemovedShip(campaign: Campaign, removed: Camp
   const remainingShips = campaignShips(next).filter((s) => s.id !== removed.id)
   const oldLabels = new Set<string>([
     removed.name,
+    shipDisplayName(removed),
     shipLocationLabel(removed, [...remainingShips, removed]),
-    `${removed.name} [${removed.id.slice(-4)}]`
+    `${removed.name} [${removed.id.slice(-4)}]`,
+    `${shipDisplayName(removed)} [${removed.id.slice(-4)}]`
   ])
 
   const stillValid = new Set(allCampaignLocations({ ...next, forces: next.forces.map((f) => ({

@@ -1,6 +1,6 @@
 {
   "name": "battletech-logistics",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Offline Windows desktop app for Battletech tabletop fleet logistics",
   "main": "./out/main/index.js",
   "author": "Battletech Logistics",

@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { AppDatabase, Campaign, PdfAttachment } from '../shared/types'
+import type { AppDatabase, AppSettings, Campaign, PdfAttachment, UpdateStatus } from '../shared/types'
 
 const api = {
   getAppInfo: () => ipcRenderer.invoke('app:info'),
@@ -13,7 +13,24 @@ const api = {
   savePdf: (defaultName: string, bytes: ArrayBuffer) => ipcRenderer.invoke('pdf:save', defaultName, bytes),
   exportCampaign: (campaign: Campaign) => ipcRenderer.invoke('campaign:export', campaign),
   importCampaign: () => ipcRenderer.invoke('campaign:import'),
-  checkForUpdates: () => ipcRenderer.invoke('updates:check')
+  checkForUpdates: () => ipcRenderer.invoke('updates:check'),
+  getUpdateStatus: () => ipcRenderer.invoke('updates:status'),
+  downloadUpdate: () => ipcRenderer.invoke('updates:download'),
+  installUpdate: () => ipcRenderer.invoke('updates:install'),
+  openReleasePage: () => ipcRenderer.invoke('updates:open-release'),
+  onUpdateStatus: (handler: (status: UpdateStatus) => void) => {
+    const listener = (_event: unknown, status: UpdateStatus) => handler(status)
+    ipcRenderer.on('updates:status', listener)
+    return () => ipcRenderer.removeListener('updates:status', listener)
+  },
+  loadSettings: () => ipcRenderer.invoke('settings:load'),
+  saveSettings: (settings: AppSettings) => ipcRenderer.invoke('settings:save', settings),
+  notifyCloseReady: () => ipcRenderer.invoke('data:close-ready'),
+  onFlushSave: (handler: () => void) => {
+    const listener = () => handler()
+    ipcRenderer.on('app:flush-save', listener)
+    return () => ipcRenderer.removeListener('app:flush-save', listener)
+  }
 }
 
 contextBridge.exposeInMainWorld('battletech', api)

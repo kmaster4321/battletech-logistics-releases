@@ -222,6 +222,58 @@ table.spec tbody tr.selected td { outline: 1px solid var(--rust); background: #f
   font-family: 'Share Tech Mono', monospace;
   font-size: 18px;
 }
+.ammo-stat { grid-column: 1 / -1; }
+.ammo-scroll {
+  max-height: 12rem;
+  overflow: auto;
+  margin-top: 4px;
+}
+.ammo-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.85rem;
+}
+.ammo-table td { padding: 2px 0; border-bottom: 1px solid #e0d3b4; }
+.ammo-table td.num {
+  text-align: right;
+  font-family: 'Share Tech Mono', monospace;
+  white-space: nowrap;
+}
+.ammo-total td { font-weight: 700; border-bottom: 0; }
+.ammo-empty { color: var(--muted); font-size: 0.85rem; }
+.ammo-span { grid-column: 1 / -1; }
+.combo { position: relative; min-width: 360px; flex: 1; }
+.combo input { width: 100%; }
+.combo-list {
+  position: absolute;
+  z-index: 30;
+  left: 0;
+  right: 0;
+  max-height: 280px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  background: #fffaf0;
+  color: var(--ink);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow);
+}
+.combo-list button {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  padding: 6px 8px;
+  color: var(--ink);
+}
+.combo-list button.active, .combo-list button:hover { background: #f3e0c0; }
+.combo-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.combo-meta { color: var(--muted); white-space: nowrap; flex: 0 0 auto; }
+.combo-empty { padding: 8px; color: var(--muted); }
+.picker-modal { width: min(980px, 100%); min-height: 520px; }
+.picker-table { max-height: 360px; min-height: 220px; overflow: auto; }
 
 .form-grid {
   display: grid;
@@ -270,6 +322,18 @@ table.spec select { max-width: 180px; }
 .actions .btn { padding: 4px 8px; }
 .banner.error { background: #f3d2cc; border-color: #c98980; }
 .banner.ok { background: #dce8d4; border-color: #8aaa80; }
+.update-progress { margin: 10px 18px 0; color: var(--ink); background: #fff4d8; border: 1px solid var(--line); padding: 8px 12px; }
+.update-bar { height: 8px; background: #e4d6b8; margin-top: 6px; }
+.update-bar > div { height: 100%; background: var(--rust); }
+.release-notes {
+  white-space: pre-wrap;
+  max-height: 180px;
+  overflow: auto;
+  background: #fff8ea;
+  border: 1px solid var(--line);
+  padding: 8px;
+  color: var(--ink);
+}
 
 .recovery {
   max-width: 720px;
@@ -283,6 +347,56 @@ table.spec select { max-width: 180px; }
 }
 .pdf-canvas-wrap canvas { display: block; margin: 0 auto 12px; background: white; }
 
+.collapse-h {
+  width: 100%;
+  border: 0;
+  cursor: pointer;
+  text-align: left;
+}
+.row-menu {
+  position: fixed;
+  z-index: 40;
+  min-width: 180px;
+  max-height: min(320px, calc(100vh - 16px));
+  overflow: auto;
+  background: #fffaf0;
+  color: var(--ink);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow);
+  display: grid;
+}
+.row-menu button {
+  text-align: left;
+  background: transparent;
+  border: 0;
+  padding: 7px 10px;
+  color: var(--ink);
+}
+.row-menu button:hover { background: var(--parchment-2); }
+.danger-text { color: var(--danger); }
+.icon-btn { min-width: 28px; padding: 2px 6px; }
+.units-input { width: 64px; }
+.detail-row td { background: #fff8ea; }
+.detail-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 4px 12px;
+  margin-top: 6px;
+}
+.settings-page { display: grid; gap: 12px; }
+.settings-grid { display: grid; gap: 14px; }
+.settings-grid label { display: grid; gap: 4px; color: var(--ink); }
+.check {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 8px;
+  align-items: start;
+  color: var(--ink);
+}
+.check input { margin-top: 3px; width: auto; }
+.check .help { grid-column: 2; }
+.sidebar-footer .small { color: #e6dcc4; }
+.help { font-size: 12px; color: var(--muted); font-family: 'Source Sans 3', sans-serif; text-transform: none; letter-spacing: 0; }
 .muted { color: var(--muted); }
 .small { font-size: 12px; }
 .right { margin-left: auto; }

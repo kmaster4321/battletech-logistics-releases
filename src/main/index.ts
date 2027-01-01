@@ -1,7 +1,4 @@
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
-import electronUpdater from 'electron-updater'
-
-const { autoUpdater } = electronUpdater
 import fs from 'fs'
 import path from 'path'
 import { createId } from '../shared/ids'
@@ -9,12 +6,18 @@ import {
   copyAttachment,
   listBackups,
   loadDatabase,
+  loadSettings,
+  loadWindowBounds,
   readAttachmentBytes,
   resolveStoragePaths,
   restoreBackup,
   saveDatabase,
+  saveSettings,
+  saveWindowBounds,
   writeAttachmentBytes
 } from '../shared/storage'
+import { pickLaunchQuote } from '../shared/quotes'
+import type { AppSettings, WindowBounds } from '../shared/types'
 import { parseCampaignExport, ValidationError } from '../shared/validation'
 import {
   APP_DATA_FOLDER,
@@ -23,11 +26,19 @@ import {
   type AppDatabase,
   type Campaign,
   type CampaignExportFile,
-  type PdfAttachment,
-  type UpdateCheckResult
+  type PdfAttachment
 } from '../shared/types'
+import {
+  checkForUpdates,
+  getUpdateStatus,
+  installDownloadedUpdate,
+  notifyFlushDone,
+  openReleasePage,
+  startUpdateDownload
+} from './updates'
 
-const UPDATE_TIMEOUT_MS = 8000
+const LAUNCH_QUOTE = pickLaunchQuote()
+let allowClose = false
 
 function dataRoot(): string {
   return path.join(app.getPath('appData'), APP_DATA_FOLDER)
@@ -40,9 +51,12 @@ function preloadPath(): string {
 }
 
 function createWindow(): BrowserWindow {
+  const saved = loadWindowBounds(dataRoot()) as WindowBounds | null
   const win = new BrowserWindow({
-    width: 1280,
-    height: 800,
+    width: saved?.width || 1280,
+    height: saved?.height || 800,
+    x: saved?.x,
+    y: saved?.y,
     minWidth: 1024,
     minHeight: 680,
     show: false,
@@ -57,7 +71,31 @@ function createWindow(): BrowserWindow {
     }
   })
 
-  win.on('ready-to-show', () => win.show())
+  win.on('ready-to-show', () => {
+    if (saved?.maximized) win.maximize()
+    win.show()
+  })
+
+  const persistBounds = () => {
+    if (win.isDestroyed()) return
+    const bounds = win.getBounds()
+    saveWindowBounds(dataRoot(), {
+      ...bounds,
+      maximized: win.isMaximized()
+    })
+  }
+  win.on('resize', persistBounds)
+  win.on('move', persistBounds)
+  win.on('close', (event) => {
+    persistBounds()
+    if (allowClose) return
+    event.preventDefault()
+    win.webContents.send('app:flush-save')
+    setTimeout(() => {
+      allowClose = true
+      if (!win.isDestroyed()) win.close()
+    }, 1500)
+  })
 
   if (process.env.ELECTRON_RENDERER_URL) {
     win.loadURL(process.env.ELECTRON_RENDERER_URL)
@@ -66,64 +104,6 @@ function createWindow(): BrowserWindow {
   }
 
   return win
-}
-
-function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(`${label} timed out after ${ms}ms`)), ms)
-    promise.then(
-      (value) => {
-        clearTimeout(timer)
-        resolve(value)
-      },
-      (error) => {
-        clearTimeout(timer)
-        reject(error)
-      }
-    )
-  })
-}
-
-async function checkForUpdates(): Promise<UpdateCheckResult> {
-  if (!app.isPackaged) {
-    return {
-      status: 'unavailable',
-      message: 'Update checks run in the installed or portable packaged app.'
-    }
-  }
-  const updateConfig = path.join(process.resourcesPath, 'app-update.yml')
-  if (!fs.existsSync(updateConfig)) {
-    return {
-      status: 'unavailable',
-      message: 'This build has no update feed. Install a published release to check GitHub for updates.'
-    }
-  }
-  try {
-    autoUpdater.autoDownload = false
-    autoUpdater.autoInstallOnAppQuit = false
-    const result = await withTimeout(autoUpdater.checkForUpdates(), UPDATE_TIMEOUT_MS, 'Update check')
-    const latest = result?.updateInfo?.version
-    if (latest && latest !== app.getVersion()) {
-      return {
-        status: 'available',
-        version: latest,
-        message: `Version ${latest} is available. Download it from GitHub Releases.`
-      }
-    }
-    return { status: 'up-to-date', message: 'You are running the latest published version.' }
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error)
-    if (message.toLowerCase().includes('timed out')) {
-      return { status: 'timeout', message: 'The update check timed out. The app will continue offline.' }
-    }
-    if (/404|ENOTFOUND|net::|GitHub/i.test(message)) {
-      return {
-        status: 'unavailable',
-        message: 'No published release was found, or the update server could not be reached. The app will continue offline.'
-      }
-    }
-    return { status: 'error', message: `Update check failed: ${message}` }
-  }
 }
 
 function collectCampaignAttachments(campaign: Campaign): PdfAttachment[] {
@@ -168,8 +148,20 @@ function registerIpc(): void {
   ipcMain.handle('app:info', () => ({
     version: app.getVersion(),
     dataPath: dataRoot(),
-    packaged: app.isPackaged
+    packaged: app.isPackaged,
+    launchQuote: LAUNCH_QUOTE
   }))
+  ipcMain.handle('settings:load', () => loadSettings(dataRoot()))
+  ipcMain.handle('settings:save', (_event, settings: AppSettings) => {
+    saveSettings(dataRoot(), settings)
+    return { ok: true }
+  })
+  ipcMain.handle('data:close-ready', () => {
+    if (notifyFlushDone()) return
+    allowClose = true
+    const win = BrowserWindow.getAllWindows()[0]
+    if (win && !win.isDestroyed()) win.close()
+  })
 
   ipcMain.handle('data:load', () => loadDatabase(dataRoot()))
   ipcMain.handle('data:save', (_event, data: AppDatabase) => saveDatabase(dataRoot(), data))
@@ -243,7 +235,10 @@ function registerIpc(): void {
   ipcMain.handle('campaign:import', async () => {
     const result = await dialog.showOpenDialog({
       title: 'Import Campaign',
-      filters: [{ name: 'Battletech Logistics Campaign', extensions: ['json'] }],
+      filters: [
+        { name: 'All files', extensions: ['*'] },
+        { name: 'Battletech Logistics Campaign', extensions: ['json'] }
+      ],
       properties: ['openFile']
     })
     if (result.canceled || result.filePaths.length === 0) return { ok: false, canceled: true }
@@ -266,6 +261,12 @@ function registerIpc(): void {
   })
 
   ipcMain.handle('updates:check', () => checkForUpdates())
+  ipcMain.handle('updates:status', () => getUpdateStatus())
+  ipcMain.handle('updates:download', () => startUpdateDownload())
+  ipcMain.handle('updates:install', () => installDownloadedUpdate(() => {
+    allowClose = true
+  }))
+  ipcMain.handle('updates:open-release', () => openReleasePage())
 }
 
 app.whenReady().then(() => {
